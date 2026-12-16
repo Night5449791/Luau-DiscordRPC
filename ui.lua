@@ -647,9 +647,9 @@ local disconnect = Iris:Connect(function()
 			Iris.SeparatorText({ "Session" })
 			renderTable("session", { "Field", "Value" }, {
 				{ "Token", tokens.accessToken and "saved" or "none" },
-				{ "Client", (connected and client.state or "idle"), stateColor() },
+				{ "Client", { connected and client.state or "idle", stateColor() } },
 				{ "User", connected and client.user and tostring(client.user.username) or "-" },
-				{ "Error", connected and tostring(client.lastError) or "-", connected and client.lastError and palette.bad or palette.muted },
+				{ "Error", { connected and tostring(client.lastError) or "-", connected and client.lastError and palette.bad or palette.muted } },
 				{ "Presence", presenceLabel() },
 			})
 
@@ -731,9 +731,9 @@ local disconnect = Iris:Connect(function()
 
 			Iris.SeparatorText({ "Preview" })
 			renderTable("preview", { "Field", "Resolved" }, {
-				{ "Details", resolve(detailsState.value), palette.good },
-				{ "State", resolve(stateTextState.value), palette.muted },
-				{ "Button", resolve(button1Label.value) .. " -> " .. resolve(button1Url.value), palette.muted },
+				{ "Details", { resolve(detailsState.value), palette.good } },
+				{ "State", { resolve(stateTextState.value), palette.muted } },
+				{ "Button", { resolve(button1Label.value) .. " -> " .. resolve(button1Url.value), palette.muted } },
 			})
 
 			Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
