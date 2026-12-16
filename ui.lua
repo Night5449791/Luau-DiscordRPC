@@ -572,7 +572,11 @@ local function presenceLabel()
 	return "not sent"
 end
 
+-- A unique push id per load keeps a reloaded panel from reusing the old load's widgets and states.
+local instanceId = "inhalerRpc-" .. tostring(math.random(1, 1e9))
+
 local disconnect = Iris:Connect(function()
+	Iris.PushId(instanceId)
 	local connected = client ~= nil
 	local ready = 1
 
@@ -784,6 +788,7 @@ local disconnect = Iris:Connect(function()
 		Iris.SeparatorText({ "Log" })
 		Iris.TextWrapped({ note.value })
 	Iris.End()
+	Iris.PopId()
 end)
 
 local handle = {
@@ -798,8 +803,6 @@ local handle = {
 			pcall(disconnect)
 			disconnect = nil
 		end
-
-		opened:set(false)
 
 		if shared.InhalerRPCUI == handle then
 			shared.InhalerRPCUI = nil
