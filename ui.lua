@@ -8,9 +8,10 @@
 	```
 
 	Pass Iris as the second argument if you already loaded it; otherwise the loader is
-	fetched from the BetterIris repo. Everything is written under `InhalerRPC/` in the
-	executor workspace: config in `InhalerRPC/discordRpc.json`, token in
-	`InhalerRPC/discord.json`.
+	fetched from the BetterIris repo once and reused. Loading this file again unloads the
+	previous panel (disconnects its render callback) before building the new one. Everything
+	is written under `InhalerRPC/` in the executor workspace: config in
+	`InhalerRPC/discordRpc.json`, token in `InhalerRPC/discord.json`.
 ]=]
 
 -- Luau2RPC, the app that owns the presence scope; anything in config.appId wins.
@@ -39,6 +40,10 @@ local function env()
 	local fallbackOk, fallback = pcall(getfenv, 0)
 
 	return fallbackOk and type(fallback) == "table" and fallback or {}
+end
+
+local function nowMs()
+	return RPC.now() * 1000
 end
 
 local folder = "InhalerRPC"
@@ -145,17 +150,30 @@ local function openUrl(url)
 	return false
 end
 
-local Iris = irisOverride
+local shared = env()
+
+-- One panel per process: loading this file again unloads the previous one first.
+local previous = shared.InhalerRPCUI or shared.InhalerUI
+
+if type(previous) == "table" then
+	if type(previous.unload) == "function" then
+		pcall(previous.unload)
+	elseif type(previous.close) == "function" then
+		pcall(previous.close)
+	end
+end
+
+local Iris = irisOverride or shared.InhalerRPCIris
 
 if not Iris then
-	local shared = env().Iris
-
-	if type(shared) == "table" then
-		Iris = shared
+	if type(shared.Iris) == "table" then
+		Iris = shared.Iris
 	else
 		local loader = assert(loadstring(game:HttpGet(irisLoader)), "BetterIris loader did not compile")
 		Iris = loader()
 	end
+
+	shared.InhalerRPCIris = Iris
 end
 
 pcall(Iris.Init, nil, nil, true)
@@ -190,7 +208,9 @@ local useStart = Iris.State(config.useStart ~= false)
 
 local note = Iris.State("")
 local opened = Iris.State(true)
-local size = Iris.State(Vector2.new(390, 430))
+local size = Iris.State(Vector2.new(460, 560))
+local tabIndex = Iris.State(1)
+local cooldown = Iris.State(0)
 
 -- The verifier has to outlive the browser round trip, so it goes on disk too.
 local pending = config.pending
@@ -466,181 +486,336 @@ local function resetTimer()
 	startedAt = RPC.now()
 end
 
-Iris:Connect(function()
+local palette = {
+	good = Color3.fromRGB(106, 202, 123),
+	bad = Color3.fromRGB(235, 106, 106),
+	warn = Color3.fromRGB(225, 190, 92),
+	muted = Color3.fromRGB(148, 148, 148),
+}
+
+local placeholderNames = {
+	"game.name",
+	"game.placeId",
+	"game.jobId",
+	"game.creatorId",
+	"game.creatorName",
+	"game.creatorType",
+	"player.name",
+	"player.displayName",
+	"player.userId",
+	"player.accountAge",
+	"server.players",
+	"server.maxPlayers",
+	"time",
+	"date",
+	"uptime",
+	"executor",
+}
+
+local function renderTable(id, headers, rows)
+	Iris.PushId(id)
+	Iris.Table({ #headers, true })
+	Iris.SetHeaderColumnIndex(1)
+
+	for _, header in ipairs(headers) do
+		Iris.Text({ header })
+		Iris.NextColumn()
+	end
+
+	for _, row in ipairs(rows) do
+		for _, cell in ipairs(row) do
+			local text, color = cell, nil
+
+			if type(cell) == "table" then
+				text, color = cell[1], cell[2]
+			end
+
+			Iris.Text({ text, false, color })
+			Iris.NextColumn()
+		end
+	end
+
+	Iris.End()
+	Iris.PopId()
+end
+
+local function stateColor()
+	if not client then
+		return palette.muted
+	end
+
+	if client.state == "open" then
+		return palette.good
+	end
+
+	if client.state == "connecting" then
+		return palette.warn
+	end
+
+	return palette.bad
+end
+
+local function presenceLabel()
+	if not client then
+		return "not connected"
+	end
+
+	if client.dirty then
+		return "queued"
+	end
+
+	if client.lastPresence then
+		local ago = math.max(0, math.floor((nowMs() - client.lastPresence) / 1000))
+		return "sent " .. ago .. "s ago"
+	end
+
+	return "not sent"
+end
+
+local disconnect = Iris:Connect(function()
+	local connected = client ~= nil
+	local ready = 1
+
+	if connected and client.lastPresence then
+		local interval = (client.interval or RPC.interval) * 1000
+		ready = math.clamp((nowMs() - client.lastPresence) / interval, 0, 1)
+	end
+
+	cooldown:set(ready)
+
 	Iris.Window({ "Luau2RPC" }, { size = size, isOpened = opened })
-		Iris.TabBar()
-			Iris.Tab({ "Account" })
-				Iris.InputText({ "App ID", "1582736695781236858" }, { text = appIdState })
-				Iris.InputText({ "Redirect", "http://127.0.0.1/callback" }, { text = redirectState })
+		Iris.SeparatorText({ "Status" })
+		Iris.Text({
+			"Client: " .. (connected and client.state or "idle")
+				.. "    User: " .. (connected and client.user and tostring(client.user.username) or "-"),
+		}, false, stateColor())
+		Iris.Text({
+			"Token: " .. (tokens.accessToken and "saved" or "none")
+				.. "    Presence: " .. presenceLabel(),
+		}, false, palette.muted)
 
-				if Iris.Button({ "Build authorize link" }).clicked() then
-					buildAuthorizeUrl()
-				end
+		Iris.TabBar({}, { index = tabIndex })
 
-				if authorizeState.value ~= "" then
-					Iris.InputText({ "Authorize URL", nil, true }, { text = authorizeState })
-					Iris.SameLine()
-						if Iris.Button({ "Copy" }).clicked() then
-							note:set(copy(authorizeState.value) and "link copied" or "no clipboard in this executor")
-						end
-						if Iris.Button({ "Open" }).clicked() then
-							if openUrl(authorizeState.value) then
-								note:set("opened in browser")
-							elseif copy(authorizeState.value) then
-								note:set("no browser opener here - link copied")
-							else
-								note:set("no way to open a browser here")
-							end
-						end
-					Iris.End()
-				end
+		Iris.Tab({ "Account" })
+		if tabIndex:get() == 1 then
+			Iris.SeparatorText({ "App" })
+			Iris.InputText({ "App ID", "1582736695781236858" }, { text = appIdState })
+			Iris.InputText({ "Redirect", "http://127.0.0.1/callback" }, { text = redirectState })
 
-				Iris.InputText({ "Paste redirect", "http://127.0.0.1/callback?code=..." }, { text = callbackState })
+			if Iris.Button({ "Build authorize link" }).clicked() then
+				buildAuthorizeUrl()
+			end
+
+			if authorizeState.value ~= "" then
+				Iris.InputText({ "Authorize URL", nil, true }, { text = authorizeState })
 				Iris.SameLine()
-					if Iris.Button({ "Paste" }).clicked() then
-						local text = paste()
-
-						if text then
-							callbackState:set(text)
+					if Iris.Button({ "Copy" }).clicked() then
+						note:set(copy(authorizeState.value) and "link copied" or "no clipboard in this executor")
+					end
+					if Iris.Button({ "Open" }).clicked() then
+						if openUrl(authorizeState.value) then
+							note:set("opened in browser")
+						elseif copy(authorizeState.value) then
+							note:set("no browser opener here - link copied")
 						else
-							note:set("no clipboard in this executor")
+							note:set("no way to open a browser here")
 						end
 					end
-					if Iris.Button({ "Exchange" }).clicked() then
-						local callback = callbackState.value
-						task.spawn(function()
-							exchange(callback)
-						end)
-					end
 				Iris.End()
+			end
 
-				Iris.SeparatorText({ "Session" })
-				Iris.Text({ "token: " .. (tokens.accessToken and "saved" or "none") })
-				Iris.Text({ "client: " .. (client and client.state or "idle") })
-				Iris.Text({ "user: " .. (client and client.user and tostring(client.user.username) or "-") })
-				Iris.Text({ "error: " .. (client and tostring(client.lastError) or "-") })
+			Iris.SeparatorText({ "Finish login" })
+			Iris.InputText({ "Paste redirect", "http://127.0.0.1/callback?code=..." }, { text = callbackState })
+			Iris.SameLine()
+				if Iris.Button({ "Paste" }).clicked() then
+					local text = paste()
 
-				if Iris.Button({ "Connect" }).clicked() then
-					startConnection()
+					if text then
+						callbackState:set(text)
+					else
+						note:set("no clipboard in this executor")
+					end
 				end
-
-				Iris.SameLine()
-					if Iris.Button({ "Disconnect" }).clicked() then
-						local current = client
-
-						if current then
-							task.spawn(function()
-								current:close()
-								note:set("disconnected")
-							end)
-						end
-					end
-					if Iris.Button({ "Refresh token" }).clicked() then
-						local appId = appIdState.value
-						local refresh = tokens.refreshToken
-
-						task.spawn(function()
-							local fresh, err = RPC.refresh(appId, refresh)
-
-							if fresh then
-								tokens = fresh
-								writeJson(tokenFile, tokens)
-
-								if client then
-									client:setToken(fresh)
-								end
-
-								note:set("token refreshed")
-							else
-								note:set("refresh: " .. tostring(err))
-							end
-						end)
-					end
-					if Iris.Button({ "Forget token" }).clicked() then
-						pcall(delfile, tokenFile)
-						tokens = {}
-						pending = nil
-						authorizeState:set("")
-						note:set("token deleted")
-					end
-				Iris.End()
+				if Iris.Button({ "Exchange" }).clicked() then
+					local callback = callbackState.value
+					task.spawn(function()
+						exchange(callback)
+					end)
+				end
 			Iris.End()
 
-			Iris.Tab({ "Presence" })
-				Iris.InputText({ "Details", "Playing Prison Life" }, { text = detailsState })
-				Iris.InputText({ "State", "Ranked" }, { text = stateTextState })
+			Iris.SeparatorText({ "Session" })
+			renderTable("session", { "Field", "Value" }, {
+				{ "Token", tokens.accessToken and "saved" or "none" },
+				{ "Client", (connected and client.state or "idle"), stateColor() },
+				{ "User", connected and client.user and tostring(client.user.username) or "-" },
+				{ "Error", connected and tostring(client.lastError) or "-", connected and client.lastError and palette.bad or palette.muted },
+				{ "Presence", presenceLabel() },
+			})
 
-				Iris.SeparatorText({ "Type" })
-				Iris.Combo({ "Activity type" }, { index = typeState })
-					for _, value in ipairs({ "listening", "playing", "watching", "streaming", "competing" }) do
-						Iris.Selectable({ value, value }, { index = typeState })
+			if Iris.Button({ "Connect" }).clicked() then
+				startConnection()
+			end
+
+			Iris.SameLine()
+				if Iris.Button({ "Disconnect" }).clicked() then
+					local current = client
+
+					if current then
+						task.spawn(function()
+							current:close()
+							note:set("disconnected")
+						end)
 					end
-				Iris.End()
-
-				Iris.Combo({ "Status" }, { index = statusState })
-					for _, value in ipairs({ "online", "idle", "dnd", "invisible" }) do
-						Iris.Selectable({ value, value }, { index = statusState })
-					end
-				Iris.End()
-
-				Iris.SeparatorText({ "Images" })
-				Iris.InputText({ "Large asset key", "uploaded key or mp:external/..." }, { text = largeKeyState })
-				Iris.InputText({ "Hover text", "shown on hover" }, { text = largeTextState })
-
-				Iris.SeparatorText({ "Buttons" })
-				Iris.InputText({ "Label 1", "Join" }, { text = button1Label })
-				Iris.InputText({ "URL 1", "https://www.roblox.com/games/1" }, { text = button1Url })
-				Iris.InputText({ "Label 2" }, { text = button2Label })
-				Iris.InputText({ "URL 2" }, { text = button2Url })
-
-				Iris.SeparatorText({ "Preview" })
-				Iris.TextWrapped({ resolve(detailsState.value) .. " | " .. resolve(stateTextState.value) })
-				Iris.TextWrapped({
-					"{game.name} {game.placeId} {game.jobId} {game.creatorId} {game.creatorName} {game.creatorType} "
-						.. "{player.name} {player.displayName} {player.userId} {player.accountAge} "
-						.. "{server.players} {server.maxPlayers} {time} {date} {uptime} {executor}",
-				})
-
-				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
-
-				if Iris.Button({ "Apply" }).clicked() then
-					task.spawn(applyPresence)
 				end
+				if Iris.Button({ "Refresh token" }).clicked() then
+					local appId = appIdState.value
+					local refresh = tokens.refreshToken
 
-				Iris.SameLine()
-					if Iris.Button({ "Clear" }).clicked() then
-						local current = client
+					task.spawn(function()
+						local fresh, err = RPC.refresh(appId, refresh)
 
-						if current then
-							task.spawn(function()
-								current:clearActivity()
-								note:set("presence cleared")
-							end)
+						if fresh then
+							tokens = fresh
+							writeJson(tokenFile, tokens)
+
+							if client then
+								client:setToken(fresh)
+							end
+
+							note:set("token refreshed")
 						else
-							note:set("connect first")
+							note:set("refresh: " .. tostring(err))
 						end
-					end
-					if Iris.Button({ "Reset timer" }).clicked() then
-						resetTimer()
-						note:set("timer restarted, apply to send it")
-					end
-				Iris.End()
+					end)
+				end
+				if Iris.Button({ "Forget token" }).clicked() then
+					pcall(delfile, tokenFile)
+					tokens = {}
+					pending = nil
+					authorizeState:set("")
+					note:set("token deleted")
+				end
 			Iris.End()
+		end
 		Iris.End()
 
+		Iris.Tab({ "Presence" })
+		if tabIndex:get() == 2 then
+			Iris.SeparatorText({ "Text" })
+			Iris.InputText({ "Details", "Playing Prison Life" }, { text = detailsState })
+			Iris.InputText({ "State", "Ranked" }, { text = stateTextState })
+
+			Iris.SeparatorText({ "Activity" })
+			Iris.Combo({ "Type" }, { index = typeState })
+				for _, value in ipairs({ "listening", "playing", "watching", "streaming", "competing" }) do
+					Iris.Selectable({ value, value }, { index = typeState })
+				end
+			Iris.End()
+
+			Iris.Combo({ "Status" }, { index = statusState })
+				for _, value in ipairs({ "online", "idle", "dnd", "invisible" }) do
+					Iris.Selectable({ value, value }, { index = statusState })
+				end
+			Iris.End()
+
+			Iris.SeparatorText({ "Images" })
+			Iris.InputText({ "Large asset key", "uploaded key or mp:external/..." }, { text = largeKeyState })
+			Iris.InputText({ "Hover text", "shown on hover" }, { text = largeTextState })
+
+			Iris.SeparatorText({ "Buttons" })
+			Iris.InputText({ "Label 1", "Join" }, { text = button1Label })
+			Iris.InputText({ "URL 1", "https://www.roblox.com/games/1" }, { text = button1Url })
+			Iris.InputText({ "Label 2" }, { text = button2Label })
+			Iris.InputText({ "URL 2" }, { text = button2Url })
+
+			Iris.SeparatorText({ "Preview" })
+			renderTable("preview", { "Field", "Resolved" }, {
+				{ "Details", resolve(detailsState.value), palette.good },
+				{ "State", resolve(stateTextState.value), palette.muted },
+				{ "Button", resolve(button1Label.value) .. " -> " .. resolve(button1Url.value), palette.muted },
+			})
+
+			Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
+			Iris.ProgressBar({ "Cooldown", ready >= 1 and "ready" or string.format("%d%%", math.floor(ready * 100)) }, { progress = cooldown })
+
+			if Iris.Button({ "Apply" }).clicked() then
+				task.spawn(applyPresence)
+			end
+
+			Iris.SameLine()
+				if Iris.Button({ "Clear" }).clicked() then
+					local current = client
+
+					if current then
+						task.spawn(function()
+							current:clearActivity()
+							note:set("presence cleared")
+						end)
+					else
+						note:set("connect first")
+					end
+				end
+				if Iris.Button({ "Reset timer" }).clicked() then
+					resetTimer()
+					note:set("timer restarted, apply to send it")
+				end
+			Iris.End()
+		end
+		Iris.End()
+
+		Iris.Tab({ "Placeholders" })
+		if tabIndex:get() == 3 then
+			Iris.SeparatorText({ "Tokens" })
+			Iris.TextWrapped({ "Use these in Details, State, hover text and buttons. Press Apply to refresh moving values." })
+
+			local rows = {}
+
+			for _, name in ipairs(placeholderNames) do
+				local token = "{" .. name .. "}"
+				rows[#rows + 1] = { token, resolve(token) }
+			end
+
+			renderTable("placeholders", { "Token", "Value" }, rows)
+		end
+		Iris.End()
+
+		Iris.SeparatorText({ "Log" })
 		Iris.TextWrapped({ note.value })
+	Iris.End()
 	Iris.End()
 end)
 
-return {
+local handle = {
 	open = function()
 		opened:set(true)
 	end,
 	close = function()
 		opened:set(false)
 	end,
+	unload = function()
+		if disconnect then
+			pcall(disconnect)
+			disconnect = nil
+		end
+
+		opened:set(false)
+
+		if shared.InhalerRPCUI == handle then
+			shared.InhalerRPCUI = nil
+		end
+
+		if shared.InhalerUI == handle then
+			shared.InhalerUI = nil
+		end
+	end,
 	client = function()
 		return client
 	end,
 	resolve = resolve,
 }
+
+shared.InhalerRPCUI = handle
+shared.InhalerUI = handle
+
+return handle
