@@ -28,6 +28,19 @@ local RPC, irisOverride = ...
 
 local HttpService = game:GetService("HttpService")
 
+-- Executor APIs (identifyexecutor, clipboard, request...) live in getgenv(), not _G.
+local function env()
+	local ok, genv = pcall(getgenv)
+
+	if ok and type(genv) == "table" then
+		return genv
+	end
+
+	local fallbackOk, fallback = pcall(getfenv, 0)
+
+	return fallbackOk and type(fallback) == "table" and fallback or {}
+end
+
 local folder = "InhalerRPC"
 local tokenFile = folder .. "/discord.json"
 local configFile = folder .. "/discordRpc.json"
@@ -75,37 +88,57 @@ local function adoptLegacy(path, legacyPath)
 end
 
 local function copy(text)
-	local fn = _G.setclipboard or _G.toClipboard
+	local scope = env()
 
-	return type(fn) == "function" and pcall(fn, text)
+	for _, name in ipairs({ "setclipboard", "toClipboard", "writeclipboard" }) do
+		local fn = scope[name]
+
+		if type(fn) == "function" then
+			local ok, result = pcall(fn, text)
+			return ok and result ~= false
+		end
+	end
+
+	return false
 end
 
 local function paste()
-	local fn = _G.getclipboard or _G.fromClipboard
+	local scope = env()
 
-	if type(fn) ~= "function" then
-		return nil
+	for _, name in ipairs({ "getclipboard", "fromClipboard", "readclipboard" }) do
+		local fn = scope[name]
+
+		if type(fn) == "function" then
+			local ok, text = pcall(fn)
+
+			if ok and type(text) == "string" then
+				return text
+			end
+		end
 	end
 
-	local ok, text = pcall(fn)
-
-	return ok and type(text) == "string" and text or nil
+	return nil
 end
 
 local function openUrl(url)
-	local syn = _G.syn
+	local scope = env()
+	local syn = scope.syn
 
-	if syn and type(syn.openURL) == "function" then
-		pcall(syn.openURL, url)
-		return true
+	if type(syn) == "table" and type(syn.openURL) == "function" then
+		local ok = pcall(syn.openURL, url)
+		if ok then
+			return true
+		end
 	end
 
-	for _, name in ipairs({ "openURL", "openbrowser", "openBrowser" }) do
-		local fn = _G[name]
+	for _, name in ipairs({ "openURL", "openurl", "openbrowser", "openBrowser", "open_link", "openLink" }) do
+		local fn = scope[name]
 
 		if type(fn) == "function" then
-			pcall(fn, url)
-			return true
+			local ok = pcall(fn, url)
+			if ok then
+				return true
+			end
 		end
 	end
 
@@ -115,8 +148,10 @@ end
 local Iris = irisOverride
 
 if not Iris then
-	if type(_G.Iris) == "table" then
-		Iris = _G.Iris
+	local shared = env().Iris
+
+	if type(shared) == "table" then
+		Iris = shared
 	else
 		local loader = assert(loadstring(game:HttpGet(irisLoader)), "BetterIris loader did not compile")
 		Iris = loader()
@@ -252,12 +287,16 @@ local placeholders = {
 		return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 	end,
 	["executor"] = function()
-		local fn = _G.identifyexecutor
+		local scope = env()
 
-		if type(fn) == "function" then
-			local ok, name = pcall(fn)
-			if ok and name then
-				return name
+		for _, key in ipairs({ "identifyexecutor", "getexecutorname" }) do
+			local fn = scope[key]
+
+			if type(fn) == "function" then
+				local ok, name = pcall(fn)
+				if ok and name and tostring(name) ~= "" then
+					return tostring(name)
+				end
 			end
 		end
 
@@ -440,7 +479,13 @@ Iris:Connect(function()
 							note:set(copy(authorizeState.value) and "link copied" or "no clipboard in this executor")
 						end
 						if Iris.Button({ "Open" }).clicked() then
-							note:set(openUrl(authorizeState.value) and "opened in browser" or "no way to open a browser here")
+							if openUrl(authorizeState.value) then
+								note:set("opened in browser")
+							elseif copy(authorizeState.value) then
+								note:set("no browser opener here - link copied")
+							else
+								note:set("no way to open a browser here")
+							end
 						end
 					Iris.End()
 				end
