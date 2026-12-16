@@ -746,6 +746,40 @@ local function invoke(object, name, ...)
 	return retried and true or nil
 end
 
+-- Executors expose OnMessage/OnClose either as methods or as signals (Delta):
+-- `ws:OnMessage(fn)` on one, `ws.OnMessage:Connect(fn)` on the other.
+local function listen(socket, name, handler)
+	local member = socket[name]
+
+	if type(member) == "function" then
+		if pcall(member, socket, handler) then
+			return true
+		end
+
+		return (pcall(member, handler))
+	end
+
+	if member ~= nil then
+		local connected = pcall(function()
+			return member:Connect(handler)
+		end)
+
+		if connected then
+			return true
+		end
+
+		local ok, connect = pcall(function()
+			return member.Connect
+		end)
+
+		if ok and type(connect) == "function" then
+			return (pcall(connect, member, handler))
+		end
+	end
+
+	return false
+end
+
 local function wrapExecutorSocket(socket)
 	return {
 		kind = "websocket",
@@ -753,17 +787,13 @@ local function wrapExecutorSocket(socket)
 			return invoke(socket, "Send", text) ~= nil
 		end,
 		onMessage = function(handler)
-			pcall(function()
-				socket:OnMessage(function(message)
-					handler(message)
-				end)
+			listen(socket, "OnMessage", function(message)
+				handler(message)
 			end)
 		end,
 		onClose = function(handler)
-			pcall(function()
-				socket:OnClose(function(code, reason)
-					handler(code, reason)
-				end)
+			listen(socket, "OnClose", function(code, reason)
+				handler(code, reason)
 			end)
 		end,
 		close = function()
