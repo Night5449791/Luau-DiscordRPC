@@ -156,6 +156,99 @@ local pending = config.pending
 local client
 local startedAt
 
+local Players = game:GetService("Players")
+
+local placeholders = {
+	["game.name"] = function()
+		return game.Name
+	end,
+	["game.placeid"] = function()
+		return game.PlaceId
+	end,
+	["game.jobid"] = function()
+		return game.JobId ~= "" and game.JobId or "-"
+	end,
+	["game.creatorid"] = function()
+		return game.CreatorId
+	end,
+	["game.creatortype"] = function()
+		return tostring(game.CreatorType):match("([%w]+)$")
+	end,
+	["player.name"] = function()
+		return Players.LocalPlayer.Name
+	end,
+	["player.displayname"] = function()
+		return Players.LocalPlayer.DisplayName
+	end,
+	["player.userid"] = function()
+		return Players.LocalPlayer.UserId
+	end,
+	["player.accountage"] = function()
+		return math.floor(Players.LocalPlayer.AccountAge)
+	end,
+	["server.players"] = function()
+		return #Players:GetPlayers()
+	end,
+	["server.maxplayers"] = function()
+		return Players.MaxPlayers
+	end,
+	["time"] = function()
+		local ok, value = pcall(function()
+			return DateTime.now():FormatLocalTime("HH:mm", "en-us")
+		end)
+
+		return ok and value or os.date("%H:%M")
+	end,
+	["date"] = function()
+		local ok, value = pcall(function()
+			return DateTime.now():FormatLocalTime("YYYY-MM-DD", "en-us")
+		end)
+
+		return ok and value or os.date("%Y-%m-%d")
+	end,
+	["uptime"] = function()
+		local seconds = math.max(0, math.floor((RPC.now() - (startedAt or RPC.now())) / 1000))
+		local hours = math.floor(seconds / 3600)
+
+		if hours > 0 then
+			return string.format("%d:%02d:%02d", hours, math.floor(seconds % 3600 / 60), seconds % 60)
+		end
+
+		return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+	end,
+	["executor"] = function()
+		local fn = _G.identifyexecutor
+
+		if type(fn) == "function" then
+			local ok, name = pcall(fn)
+			if ok and name then
+				return name
+			end
+		end
+
+		return "-"
+	end,
+}
+
+placeholders["user.name"] = placeholders["player.name"]
+placeholders["user.id"] = placeholders["player.userid"]
+placeholders["game.userid"] = placeholders["player.userid"]
+
+-- Unknown {keys} stay literal so a typo shows up in the presence instead of vanishing.
+local function resolve(text)
+	return (string.gsub(text or "", "{([%w_%.%-]+)}", function(key)
+		local fn = placeholders[string.lower(key)]
+
+		if not fn then
+			return nil
+		end
+
+		local ok, value = pcall(fn)
+
+		return ok and value ~= nil and tostring(value) or nil
+	end))
+end
+
 local function saveConfig()
 	writeJson(configFile, {
 		appId = appIdState.value,
@@ -180,16 +273,16 @@ local function currentActivity()
 
 	for _, pair in ipairs({ { button1Label.value, button1Url.value }, { button2Label.value, button2Url.value } }) do
 		if pair[1] ~= "" and pair[2] ~= "" then
-			buttons[#buttons + 1] = { pair[1], pair[2] }
+			buttons[#buttons + 1] = { resolve(pair[1]), resolve(pair[2]) }
 		end
 	end
 
 	return RPC.activity({
 		type = typeState.value,
-		details = detailsState.value,
-		state = stateTextState.value,
+		details = resolve(detailsState.value),
+		state = resolve(stateTextState.value),
 		started = useStart.value and (startedAt or RPC.now()) or nil,
-		largeImage = largeKeyState.value ~= "" and { key = largeKeyState.value, text = largeTextState.value } or nil,
+		largeImage = largeKeyState.value ~= "" and { key = largeKeyState.value, text = resolve(largeTextState.value) } or nil,
 		buttons = buttons,
 	})
 end
@@ -402,6 +495,14 @@ Iris:Connect(function()
 				Iris.InputText({ "Label 2" }, { text = button2Label })
 				Iris.InputText({ "URL 2" }, { text = button2Url })
 
+				Iris.SeparatorText({ "Preview" })
+				Iris.TextWrapped({ resolve(detailsState.value) .. " | " .. resolve(stateTextState.value) })
+				Iris.TextWrapped({
+					"{game.name} {game.placeId} {game.jobId} {game.creatorId} {game.creatorType} "
+						.. "{player.name} {player.displayName} {player.userId} {player.accountAge} "
+						.. "{server.players} {server.maxPlayers} {time} {date} {uptime} {executor}",
+				})
+
 				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
 
 				if Iris.Button({ "Apply" }).clicked() then
@@ -439,4 +540,5 @@ return {
 	client = function()
 		return client
 	end,
+	resolve = resolve,
 }

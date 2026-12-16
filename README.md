@@ -115,6 +115,39 @@ It fetches the BetterIris loader itself unless you pass an already loaded `Iris`
 second argument: `loadstring(...)(RPC, Iris)`. The returned handle has `open()`, `close()`
 and `client()`.
 
+## Placeholders
+
+Any field in the panel can hold `{...}` tokens; they are filled in when Apply is pressed,
+so press Apply again for values that move (`{uptime}`, `{server.players}`, `{time}`). Keys
+are case-insensitive, and fields take them everywhere text or a URL is sent: Details,
+State, hover text, button labels and button URLs.
+
+| token | value |
+| --- | --- |
+| `{game.name}` | `game.Name` |
+| `{game.placeId}` | `game.PlaceId` |
+| `{game.jobId}` | `game.JobId` (`-` when empty) |
+| `{game.creatorId}` | `game.CreatorId` |
+| `{game.creatorType}` | `User` or `Group` |
+| `{player.name}` | `Players.LocalPlayer.Name` |
+| `{player.displayName}` | `Players.LocalPlayer.DisplayName` |
+| `{player.userId}` | `Players.LocalPlayer.UserId` |
+| `{player.accountAge}` | account age in days |
+| `{server.players}` | players currently in this server |
+| `{server.maxPlayers}` | `Players.MaxPlayers` |
+| `{time}` / `{date}` | local `HH:mm` / `YYYY-MM-DD` |
+| `{uptime}` | time since the timer started, `m:ss` or `h:mm:ss` |
+| `{executor}` | `identifyexecutor()`, `-` if the name is unavailable |
+
+`{user.id}` and `{user.name}` alias the player fields, `{game.userId}` aliases
+`{player.userId}`. Unknown tokens such as `{nope}` are left as written so typos show up
+instead of disappearing. The panel shows the resolved Details and State under Preview,
+and `UI.resolve(text)` runs the same substitution from outside:
+
+```lua
+UI.resolve("Playing {game.name} with {server.players} others")   -- "Playing Prison Life with 3 others"
+```
+
 ## API
 
 | call | does |
