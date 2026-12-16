@@ -226,13 +226,6 @@ local placeholders = {
 	["server.maxplayers"] = function()
 		return Players.MaxPlayers
 	end,
-	["server.type"] = function()
-		if game.PrivateServerId == "" then
-			return "public"
-		end
-
-		return (game.PrivateServerOwnerId or 0) > 0 and "private" or "reserved"
-	end,
 	["game.creatorname"] = creatorName,
 	["time"] = function()
 		local ok, value = pcall(function()
@@ -543,7 +536,7 @@ Iris:Connect(function()
 				Iris.TextWrapped({
 					"{game.name} {game.placeId} {game.jobId} {game.creatorId} {game.creatorName} {game.creatorType} "
 						.. "{player.name} {player.displayName} {player.userId} {player.accountAge} "
-						.. "{server.players} {server.maxPlayers} {server.type} {time} {date} {uptime} {executor}",
+						.. "{server.players} {server.maxPlayers} {time} {date} {uptime} {executor}",
 				})
 
 				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })

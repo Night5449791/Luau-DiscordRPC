@@ -139,7 +139,6 @@ State, hover text, button labels and button URLs.
 | `{player.accountAge}` | account age in days |
 | `{server.players}` | players currently in this server |
 | `{server.maxPlayers}` | `Players.MaxPlayers` |
-| `{server.type}` | `public`, `private` or `reserved` (from `PrivateServerId` / `PrivateServerOwnerId`) |
 | `{time}` / `{date}` | local `HH:mm` / `YYYY-MM-DD` |
 | `{uptime}` | time since the timer started, `m:ss` or `h:mm:ss` |
 | `{executor}` | `identifyexecutor()`, `-` if the name is unavailable |
@@ -147,8 +146,9 @@ State, hover text, button labels and button URLs.
 `{game.creator}` is the same as `{game.creatorName}`. `{user.id}` and `{user.name}` alias
 the player fields, `{game.userId}` aliases `{player.userId}`. Unknown tokens such as
 `{nope}` are left as written so typos show up instead of disappearing. The verified
-checkmark Fishstrap shows after the creator name is not available from inside the game,
-so it is not reproduced. The panel shows the resolved Details and State under Preview,
+checkmark and the private/reserved-server state text Fishstrap shows come from its own
+launch log and Roblox's web API; the client blocks `PrivateServerId` and
+`PrivateServerOwnerId` from local scripts, so neither is reproduced. The panel shows the resolved Details and State under Preview,
 and `UI.resolve(text)` runs the same substitution from outside:
 
 ```lua
