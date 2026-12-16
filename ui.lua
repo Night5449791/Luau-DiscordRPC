@@ -16,6 +16,12 @@
 -- Luau2RPC, the app that owns the presence scope; anything in config.appId wins.
 local defaultAppId = "1582736695781236858"
 
+-- Same defaults Fishstrap ships: game name as details, "by <creator>" as state, a game page button.
+local defaultDetails = "{game.name}"
+local defaultState = "by {game.creatorName}"
+local defaultButtonLabel = "See game page"
+local defaultButtonUrl = "https://www.roblox.com/games/{game.placeId}"
+
 local irisLoader = "https://raw.githubusercontent.com/Night5449791/BetterIris/main/loader.lua"
 
 local RPC, irisOverride = ...
@@ -135,14 +141,14 @@ local redirectState = Iris.State(config.redirectUri or "http://127.0.0.1/callbac
 local authorizeState = Iris.State("")
 local callbackState = Iris.State("")
 
-local detailsState = Iris.State(config.details or "")
-local stateTextState = Iris.State(config.state or "")
+local detailsState = Iris.State(config.details or defaultDetails)
+local stateTextState = Iris.State(config.state or defaultState)
 local typeState = Iris.State(config.type or "listening")
 local statusState = Iris.State(config.status or "online")
 local largeKeyState = Iris.State(config.largeKey or "")
 local largeTextState = Iris.State(config.largeText or "")
-local button1Label = Iris.State(config.button1Label or "")
-local button1Url = Iris.State(config.button1Url or "")
+local button1Label = Iris.State(config.button1Label or defaultButtonLabel)
+local button1Url = Iris.State(config.button1Url or defaultButtonUrl)
 local button2Label = Iris.State(config.button2Label or "")
 local button2Url = Iris.State(config.button2Url or "")
 local useStart = Iris.State(config.useStart ~= false)
@@ -157,6 +163,34 @@ local client
 local startedAt
 
 local Players = game:GetService("Players")
+
+-- Creator name needs a yield, which the render loop cannot do, so it is fetched once in the background.
+local creatorCache = { id = nil, name = nil, pending = false }
+
+local function creatorName()
+	local id = game.CreatorId
+
+	if creatorCache.id ~= id then
+		creatorCache = { id = id, name = nil, pending = true }
+
+		local isGroup = tostring(game.CreatorType):find("Group") ~= nil
+
+		task.spawn(function()
+			local ok, name = pcall(function()
+				if isGroup then
+					return game:GetService("GroupService"):GetGroupInfoAsync(id).Name
+				end
+
+				return Players:GetNameFromUserIdAsync(id)
+			end)
+
+			creatorCache.name = ok and name and tostring(name) or ("#" .. tostring(id))
+			creatorCache.pending = false
+		end)
+	end
+
+	return creatorCache.name or ("#" .. tostring(id))
+end
 
 local placeholders = {
 	["game.name"] = function()
@@ -192,6 +226,14 @@ local placeholders = {
 	["server.maxplayers"] = function()
 		return Players.MaxPlayers
 	end,
+	["server.type"] = function()
+		if game.PrivateServerId == "" then
+			return "public"
+		end
+
+		return (game.PrivateServerOwnerId or 0) > 0 and "private" or "reserved"
+	end,
+	["game.creatorname"] = creatorName,
 	["time"] = function()
 		local ok, value = pcall(function()
 			return DateTime.now():FormatLocalTime("HH:mm", "en-us")
@@ -230,6 +272,7 @@ local placeholders = {
 	end,
 }
 
+placeholders["game.creator"] = creatorName
 placeholders["user.name"] = placeholders["player.name"]
 placeholders["user.id"] = placeholders["player.userid"]
 placeholders["game.userid"] = placeholders["player.userid"]
@@ -498,9 +541,9 @@ Iris:Connect(function()
 				Iris.SeparatorText({ "Preview" })
 				Iris.TextWrapped({ resolve(detailsState.value) .. " | " .. resolve(stateTextState.value) })
 				Iris.TextWrapped({
-					"{game.name} {game.placeId} {game.jobId} {game.creatorId} {game.creatorType} "
+					"{game.name} {game.placeId} {game.jobId} {game.creatorId} {game.creatorName} {game.creatorType} "
 						.. "{player.name} {player.displayName} {player.userId} {player.accountAge} "
-						.. "{server.players} {server.maxPlayers} {time} {date} {uptime} {executor}",
+						.. "{server.players} {server.maxPlayers} {server.type} {time} {date} {uptime} {executor}",
 				})
 
 				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })

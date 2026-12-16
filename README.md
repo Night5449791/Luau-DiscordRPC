@@ -99,7 +99,10 @@ thread.
 and paste buttons, token refresh and forget, and the presence fields. Nothing to type
 twice between launches; config sits in `InhalerRPC/discordRpc.json`, the token in `InhalerRPC/discord.json`. The App ID field comes
 pre-filled with `1582736695781236858` (the `Luau2RPC` app this repo was built against);
-type another id to use your own. From the repo, in an executor:
+type another id to use your own. On a fresh config the presence fields start from the same
+defaults Fishstrap uses: Details `{game.name}`, State `by {game.creatorName}`, and a first
+button `See game page` pointing at `https://www.roblox.com/games/{game.placeId}`. From the
+repo, in an executor:
 
 ```lua
 local base = "https://raw.githubusercontent.com/Night5449791/Luau-DiscordRPC/main/"
@@ -128,6 +131,7 @@ State, hover text, button labels and button URLs.
 | `{game.placeId}` | `game.PlaceId` |
 | `{game.jobId}` | `game.JobId` (`-` when empty) |
 | `{game.creatorId}` | `game.CreatorId` |
+| `{game.creatorName}` | creator display name, fetched once in the background (`#id` until it lands or if lookup fails) |
 | `{game.creatorType}` | `User` or `Group` |
 | `{player.name}` | `Players.LocalPlayer.Name` |
 | `{player.displayName}` | `Players.LocalPlayer.DisplayName` |
@@ -135,13 +139,16 @@ State, hover text, button labels and button URLs.
 | `{player.accountAge}` | account age in days |
 | `{server.players}` | players currently in this server |
 | `{server.maxPlayers}` | `Players.MaxPlayers` |
+| `{server.type}` | `public`, `private` or `reserved` (from `PrivateServerId` / `PrivateServerOwnerId`) |
 | `{time}` / `{date}` | local `HH:mm` / `YYYY-MM-DD` |
 | `{uptime}` | time since the timer started, `m:ss` or `h:mm:ss` |
 | `{executor}` | `identifyexecutor()`, `-` if the name is unavailable |
 
-`{user.id}` and `{user.name}` alias the player fields, `{game.userId}` aliases
-`{player.userId}`. Unknown tokens such as `{nope}` are left as written so typos show up
-instead of disappearing. The panel shows the resolved Details and State under Preview,
+`{game.creator}` is the same as `{game.creatorName}`. `{user.id}` and `{user.name}` alias
+the player fields, `{game.userId}` aliases `{player.userId}`. Unknown tokens such as
+`{nope}` are left as written so typos show up instead of disappearing. The verified
+checkmark Fishstrap shows after the creator name is not available from inside the game,
+so it is not reproduced. The panel shows the resolved Details and State under Preview,
 and `UI.resolve(text)` runs the same substitution from outside:
 
 ```lua
