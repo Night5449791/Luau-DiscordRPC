@@ -507,7 +507,10 @@ Iris:Connect(function()
 						end
 					end
 					if Iris.Button({ "Exchange" }).clicked() then
-						exchange(callbackState.value)
+						local callback = callbackState.value
+						task.spawn(function()
+							exchange(callback)
+						end)
 					end
 				Iris.End()
 
@@ -523,26 +526,35 @@ Iris:Connect(function()
 
 				Iris.SameLine()
 					if Iris.Button({ "Disconnect" }).clicked() then
-						if client then
-							client:close()
-							note:set("disconnected")
+						local current = client
+
+						if current then
+							task.spawn(function()
+								current:close()
+								note:set("disconnected")
+							end)
 						end
 					end
 					if Iris.Button({ "Refresh token" }).clicked() then
-						local fresh, err = RPC.refresh(appIdState.value, tokens.refreshToken)
+						local appId = appIdState.value
+						local refresh = tokens.refreshToken
 
-						if fresh then
-							tokens = fresh
-							writeJson(tokenFile, tokens)
+						task.spawn(function()
+							local fresh, err = RPC.refresh(appId, refresh)
 
-							if client then
-								client:setToken(fresh)
+							if fresh then
+								tokens = fresh
+								writeJson(tokenFile, tokens)
+
+								if client then
+									client:setToken(fresh)
+								end
+
+								note:set("token refreshed")
+							else
+								note:set("refresh: " .. tostring(err))
 							end
-
-							note:set("token refreshed")
-						else
-							note:set("refresh: " .. tostring(err))
-						end
+						end)
 					end
 					if Iris.Button({ "Forget token" }).clicked() then
 						pcall(delfile, tokenFile)
@@ -592,14 +604,18 @@ Iris:Connect(function()
 				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
 
 				if Iris.Button({ "Apply" }).clicked() then
-					applyPresence()
+					task.spawn(applyPresence)
 				end
 
 				Iris.SameLine()
 					if Iris.Button({ "Clear" }).clicked() then
-						if client then
-							client:clearActivity()
-							note:set("presence cleared")
+						local current = client
+
+						if current then
+							task.spawn(function()
+								current:clearActivity()
+								note:set("presence cleared")
+							end)
 						else
 							note:set("connect first")
 						end
