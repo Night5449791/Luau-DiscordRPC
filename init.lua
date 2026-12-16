@@ -689,8 +689,14 @@ function RPC.activity(spec)
 		timestamps = { ["start"] = toMs(startTime), ["end"] = toMs(endTime) }
 	end
 
+	local activityName = spec.name
+
+	if activityName == nil or activityName == "" then
+		activityName = game and game.Name or "Luau2RPC"
+	end
+
 	local activity = {
-		name = shorten(spec.name or "", LIMIT.text),
+		name = shorten(activityName, LIMIT.text),
 		type = type(spec.type) == "number" and spec.type or activityTypes[spec.type] or activityTypes.listening,
 		application_id = spec.applicationId,
 		created_at = nowMs(),

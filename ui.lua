@@ -194,6 +194,7 @@ local redirectState = Iris.State(config.redirectUri or "http://127.0.0.1/callbac
 local authorizeState = Iris.State("")
 local callbackState = Iris.State("")
 
+local nameState = Iris.State(config.name or "{game.name}")
 local detailsState = Iris.State(config.details or defaultDetails)
 local stateTextState = Iris.State(config.state or defaultState)
 local typeState = Iris.State(config.type or "listening")
@@ -348,6 +349,7 @@ local function saveConfig()
 	writeJson(configFile, {
 		appId = appIdState.value,
 		redirectUri = redirectState.value,
+		name = nameState.value,
 		details = detailsState.value,
 		state = stateTextState.value,
 		type = typeState.value,
@@ -373,6 +375,7 @@ local function currentActivity()
 	end
 
 	return RPC.activity({
+		name = resolve(nameState.value),
 		type = typeState.value,
 		details = resolve(detailsState.value),
 		state = resolve(stateTextState.value),
@@ -719,6 +722,7 @@ local disconnect = Iris:Connect(function()
 		Iris.Tab({ "Presence" })
 		if tabIndex:get() == 2 then
 			Iris.SeparatorText({ "Text" })
+			Iris.InputText({ "Name", "{game.name}" }, { text = nameState })
 			Iris.InputText({ "Details", "Playing Prison Life" }, { text = detailsState })
 			Iris.InputText({ "State", "Ranked" }, { text = stateTextState })
 
@@ -747,6 +751,7 @@ local disconnect = Iris:Connect(function()
 
 			Iris.SeparatorText({ "Preview" })
 			renderTable("preview", { "Field", "Resolved" }, {
+				{ "Name", { resolve(nameState.value), palette.good } },
 				{ "Details", { resolve(detailsState.value), palette.good } },
 				{ "State", { resolve(stateTextState.value), palette.muted } },
 				{ "Button", { resolve(button1Label.value) .. " -> " .. resolve(button1Url.value), palette.muted } },
