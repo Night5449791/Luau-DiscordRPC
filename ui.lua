@@ -1,0 +1,414 @@
+--[=[
+	BetterIris panel for init.lua: login once, keep the token, dial the presence.
+
+	```lua
+	local RPC = loadstring(readfile("DiscordRPC/init.lua"))()
+	local UI = loadstring(readfile("DiscordRPC/ui.lua"))(RPC)
+	UI:open()
+	```
+
+	Pass Iris as the second argument if you already loaded it; otherwise the loader is
+	fetched from the BetterIris repo. Config lives in `discordRpc.json`, the token in
+	`discord.json` (same file the README uses).
+]=]
+
+local irisLoader = "https://raw.githubusercontent.com/Night5449791/BetterIris/main/loader.lua"
+
+local RPC, irisOverride = ...
+
+local HttpService = game:GetService("HttpService")
+
+local tokenFile = "discord.json"
+local configFile = "discordRpc.json"
+
+local function readJson(path, fallback)
+	local ok, text = pcall(readfile, path)
+
+	if not ok or type(text) ~= "string" or text == "" then
+		return fallback
+	end
+
+	local decoded
+	ok, decoded = pcall(function()
+		return HttpService:JSONDecode(text)
+	end)
+
+	if ok and type(decoded) == "table" then
+		return decoded
+	end
+
+	return fallback
+end
+
+local function writeJson(path, value)
+	pcall(writefile, path, HttpService:JSONEncode(value))
+end
+
+local function copy(text)
+	local fn = _G.setclipboard or _G.toClipboard
+
+	return type(fn) == "function" and pcall(fn, text)
+end
+
+local function paste()
+	local fn = _G.getclipboard or _G.fromClipboard
+
+	if type(fn) ~= "function" then
+		return nil
+	end
+
+	local ok, text = pcall(fn)
+
+	return ok and type(text) == "string" and text or nil
+end
+
+local function openUrl(url)
+	local syn = _G.syn
+
+	if syn and type(syn.openURL) == "function" then
+		pcall(syn.openURL, url)
+		return true
+	end
+
+	for _, name in ipairs({ "openURL", "openbrowser", "openBrowser" }) do
+		local fn = _G[name]
+
+		if type(fn) == "function" then
+			pcall(fn, url)
+			return true
+		end
+	end
+
+	return false
+end
+
+local Iris = irisOverride
+
+if not Iris then
+	if type(_G.Iris) == "table" then
+		Iris = _G.Iris
+	else
+		local loader = assert(loadstring(game:HttpGet(irisLoader)), "BetterIris loader did not compile")
+		Iris = loader()
+	end
+end
+
+pcall(Iris.Init, nil, nil, true)
+
+local config = readJson(configFile, {}) or {}
+local tokens = readJson(tokenFile, {}) or {}
+
+if type(tokens.accessToken) ~= "string" or tokens.accessToken == "" then
+	tokens = {}
+end
+
+local appIdState = Iris.State(config.appId or "")
+local redirectState = Iris.State(config.redirectUri or "http://127.0.0.1/callback")
+local authorizeState = Iris.State("")
+local callbackState = Iris.State("")
+
+local detailsState = Iris.State(config.details or "")
+local stateTextState = Iris.State(config.state or "")
+local typeState = Iris.State(config.type or "listening")
+local statusState = Iris.State(config.status or "online")
+local largeKeyState = Iris.State(config.largeKey or "")
+local largeTextState = Iris.State(config.largeText or "")
+local button1Label = Iris.State(config.button1Label or "")
+local button1Url = Iris.State(config.button1Url or "")
+local button2Label = Iris.State(config.button2Label or "")
+local button2Url = Iris.State(config.button2Url or "")
+local useStart = Iris.State(config.useStart ~= false)
+
+local note = Iris.State("")
+local opened = Iris.State(true)
+local size = Iris.State(Vector2.new(390, 430))
+
+-- The verifier has to outlive the browser round trip, so it goes on disk too.
+local pending = config.pending
+local client
+local startedAt
+
+local function saveConfig()
+	writeJson(configFile, {
+		appId = appIdState.value,
+		redirectUri = redirectState.value,
+		details = detailsState.value,
+		state = stateTextState.value,
+		type = typeState.value,
+		status = statusState.value,
+		largeKey = largeKeyState.value,
+		largeText = largeTextState.value,
+		button1Label = button1Label.value,
+		button1Url = button1Url.value,
+		button2Label = button2Label.value,
+		button2Url = button2Url.value,
+		useStart = useStart.value,
+		pending = pending,
+	})
+end
+
+local function currentActivity()
+	local buttons = {}
+
+	for _, pair in ipairs({ { button1Label.value, button1Url.value }, { button2Label.value, button2Url.value } }) do
+		if pair[1] ~= "" and pair[2] ~= "" then
+			buttons[#buttons + 1] = { pair[1], pair[2] }
+		end
+	end
+
+	return RPC.activity({
+		type = typeState.value,
+		details = detailsState.value,
+		state = stateTextState.value,
+		started = useStart.value and (startedAt or RPC.now()) or nil,
+		largeImage = largeKeyState.value ~= "" and { key = largeKeyState.value, text = largeTextState.value } or nil,
+		buttons = buttons,
+	})
+end
+
+local function applyPresence()
+	if not client or client.state == "closed" or client.state == "idle" then
+		note:set("connect first")
+		return
+	end
+
+	if useStart.value and not startedAt then
+		startedAt = RPC.now()
+	end
+
+	client.status = statusState.value
+	local ok, err = client:setActivity(currentActivity())
+
+	note:set(ok and "presence queued" or tostring(err))
+	saveConfig()
+end
+
+local function startConnection()
+	if appIdState.value == "" then
+		note:set("app id first")
+		return
+	end
+
+	client = RPC.new({
+		clientId = appIdState.value,
+		token = tokens.accessToken,
+		refreshToken = tokens.refreshToken,
+	})
+	client.status = statusState.value
+	note:set("connecting")
+	saveConfig()
+
+	task.spawn(function()
+		local ok, why = client:connect()
+
+		if not ok and tokens.refreshToken then
+			local fresh, refreshError = RPC.refresh(appIdState.value, tokens.refreshToken)
+
+			if fresh then
+				tokens = fresh
+				writeJson(tokenFile, tokens)
+				client:setToken(fresh)
+				ok, why = client:connect()
+			else
+				why = tostring(why) .. " / refresh: " .. tostring(refreshError)
+			end
+		end
+
+		note:set(ok and "connected via " .. tostring(why) or "failed: " .. tostring(why))
+	end)
+end
+
+local function buildAuthorizeUrl()
+	if appIdState.value == "" then
+		note:set("app id first")
+		return
+	end
+
+	local session = RPC.login({
+		clientId = appIdState.value,
+		redirectUri = redirectState.value,
+	})
+
+	pending = {
+		clientId = session.clientId,
+		redirectUri = session.redirectUri,
+		verifier = session.verifier,
+		state = session.state,
+	}
+
+	authorizeState:set(session.authorizeUrl)
+	saveConfig()
+	note:set("open the link, approve, paste the redirect back")
+end
+
+local function exchange(callback)
+	if not pending then
+		note:set("build the link first")
+		return
+	end
+
+	local fresh, err = RPC.exchange(pending, callback)
+
+	if not fresh then
+		note:set("exchange: " .. tostring(err))
+		return
+	end
+
+	tokens = fresh
+	pending = nil
+	writeJson(tokenFile, tokens)
+	saveConfig()
+	note:set("token saved, scope " .. tostring(fresh.scope))
+end
+
+local function resetTimer()
+	startedAt = RPC.now()
+end
+
+Iris:Connect(function()
+	Iris.Window({ "Luau2RPC" }, { size = size, isOpened = opened })
+		Iris.TabBar()
+			Iris.Tab({ "Account" })
+				Iris.InputText({ "App ID", "1582736695781236858" }, { text = appIdState })
+				Iris.InputText({ "Redirect", "http://127.0.0.1/callback" }, { text = redirectState })
+
+				if Iris.Button({ "Build authorize link" }).clicked() then
+					buildAuthorizeUrl()
+				end
+
+				if authorizeState.value ~= "" then
+					Iris.InputText({ "Authorize URL", nil, true }, { text = authorizeState })
+					Iris.SameLine()
+						if Iris.Button({ "Copy" }).clicked() then
+							note:set(copy(authorizeState.value) and "link copied" or "no clipboard in this executor")
+						end
+						if Iris.Button({ "Open" }).clicked() then
+							note:set(openUrl(authorizeState.value) and "opened in browser" or "no way to open a browser here")
+						end
+					Iris.End()
+				end
+
+				Iris.InputText({ "Paste redirect", "http://127.0.0.1/callback?code=..." }, { text = callbackState })
+				Iris.SameLine()
+					if Iris.Button({ "Paste" }).clicked() then
+						local text = paste()
+
+						if text then
+							callbackState:set(text)
+						else
+							note:set("no clipboard in this executor")
+						end
+					end
+					if Iris.Button({ "Exchange" }).clicked() then
+						exchange(callbackState.value)
+					end
+				Iris.End()
+
+				Iris.SeparatorText({ "Session" })
+				Iris.Text({ "token: " .. (tokens.accessToken and "saved" or "none") })
+				Iris.Text({ "client: " .. (client and client.state or "idle") })
+				Iris.Text({ "user: " .. (client and client.user and tostring(client.user.username) or "-") })
+				Iris.Text({ "error: " .. (client and tostring(client.lastError) or "-") })
+
+				if Iris.Button({ "Connect" }).clicked() then
+					startConnection()
+				end
+
+				Iris.SameLine()
+					if Iris.Button({ "Disconnect" }).clicked() then
+						if client then
+							client:close()
+							note:set("disconnected")
+						end
+					end
+					if Iris.Button({ "Refresh token" }).clicked() then
+						local fresh, err = RPC.refresh(appIdState.value, tokens.refreshToken)
+
+						if fresh then
+							tokens = fresh
+							writeJson(tokenFile, tokens)
+
+							if client then
+								client:setToken(fresh)
+							end
+
+							note:set("token refreshed")
+						else
+							note:set("refresh: " .. tostring(err))
+						end
+					end
+					if Iris.Button({ "Forget token" }).clicked() then
+						pcall(delfile, tokenFile)
+						tokens = {}
+						pending = nil
+						authorizeState:set("")
+						note:set("token deleted")
+					end
+				Iris.End()
+			Iris.End()
+
+			Iris.Tab({ "Presence" })
+				Iris.InputText({ "Details", "Playing Prison Life" }, { text = detailsState })
+				Iris.InputText({ "State", "Ranked" }, { text = stateTextState })
+
+				Iris.SeparatorText({ "Type" })
+				Iris.Combo({ "Activity type" }, { index = typeState })
+					for _, value in ipairs({ "listening", "playing", "watching", "streaming", "competing" }) do
+						Iris.Selectable({ value, value }, { index = typeState })
+					end
+				Iris.End()
+
+				Iris.Combo({ "Status" }, { index = statusState })
+					for _, value in ipairs({ "online", "idle", "dnd", "invisible" }) do
+						Iris.Selectable({ value, value }, { index = statusState })
+					end
+				Iris.End()
+
+				Iris.SeparatorText({ "Images" })
+				Iris.InputText({ "Large asset key", "uploaded key or mp:external/..." }, { text = largeKeyState })
+				Iris.InputText({ "Hover text", "shown on hover" }, { text = largeTextState })
+
+				Iris.SeparatorText({ "Buttons" })
+				Iris.InputText({ "Label 1", "Join" }, { text = button1Label })
+				Iris.InputText({ "URL 1", "https://www.roblox.com/games/1" }, { text = button1Url })
+				Iris.InputText({ "Label 2" }, { text = button2Label })
+				Iris.InputText({ "URL 2" }, { text = button2Url })
+
+				Iris.Checkbox({ "Running timer" }, { isChecked = useStart })
+
+				if Iris.Button({ "Apply" }).clicked() then
+					applyPresence()
+				end
+
+				Iris.SameLine()
+					if Iris.Button({ "Clear" }).clicked() then
+						if client then
+							client:clearActivity()
+							note:set("presence cleared")
+						else
+							note:set("connect first")
+						end
+					end
+					if Iris.Button({ "Reset timer" }).clicked() then
+						resetTimer()
+						note:set("timer restarted, apply to send it")
+					end
+				Iris.End()
+			Iris.End()
+		Iris.End()
+
+		Iris.TextWrapped({ note.value })
+	Iris.End()
+end)
+
+return {
+	open = function()
+		opened:set(true)
+	end,
+	close = function()
+		opened:set(false)
+	end,
+	client = function()
+		return client
+	end,
+}
