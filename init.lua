@@ -1271,10 +1271,10 @@ function Client:setActivity(activity)
 	self.dirty = true
 
 	if self.state == "open" and nowMs() - (self.lastPresence or 0) >= self.interval * 1000 then
-		self:push()
+		return true, self:push() and "sent" or "queued"
 	end
 
-	return true
+	return true, "queued"
 end
 
 function Client:clearActivity()
@@ -1282,10 +1282,10 @@ function Client:clearActivity()
 	self.dirty = true
 
 	if self.state == "open" and nowMs() - (self.lastPresence or 0) >= self.interval * 1000 then
-		self:push()
+		return true, self:push() and "sent" or "queued"
 	end
 
-	return true
+	return true, "queued"
 end
 
 function Client:close()

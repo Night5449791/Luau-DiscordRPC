@@ -393,9 +393,16 @@ local function applyPresence()
 	end
 
 	client.status = statusState.value
-	local ok, err = client:setActivity(currentActivity())
+	local ok, status = client:setActivity(currentActivity())
 
-	note:set(ok and "presence queued" or tostring(err))
+	if not ok then
+		note:set(tostring(status))
+	elseif status == "sent" then
+		note:set("presence sent to Discord")
+	else
+		note:set("queued: throttled, goes out within " .. tostring(client.interval) .. "s")
+	end
+
 	saveConfig()
 end
 
@@ -561,6 +568,11 @@ local function presenceLabel()
 	end
 
 	if client.dirty then
+		if client.lastPresence then
+			local wait = math.max(0, math.ceil(((client.interval or RPC.interval) * 1000 - (nowMs() - client.lastPresence)) / 1000))
+			return "queued, sends in " .. wait .. "s"
+		end
+
 		return "queued"
 	end
 
@@ -753,8 +765,8 @@ local disconnect = Iris:Connect(function()
 
 					if current then
 						task.spawn(function()
-							current:clearActivity()
-							note:set("presence cleared")
+							local cleared, status = current:clearActivity()
+							note:set(cleared and (status == "sent" and "presence cleared" or "clear queued: throttled") or tostring(status))
 						end)
 					else
 						note:set("connect first")
