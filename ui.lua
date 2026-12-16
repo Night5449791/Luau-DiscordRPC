@@ -779,10 +779,10 @@ local disconnect = Iris:Connect(function()
 			renderTable("placeholders", { "Token", "Value" }, rows)
 		end
 		Iris.End()
+	Iris.End()
 
 		Iris.SeparatorText({ "Log" })
 		Iris.TextWrapped({ note.value })
-	Iris.End()
 	Iris.End()
 end)
 
