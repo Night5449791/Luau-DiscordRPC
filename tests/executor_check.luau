@@ -38,6 +38,10 @@ local function show(name, value)
 end
 
 show("executor", UI.resolve("{executor}"))
+
+UI.resolve("{game.creatorName}")
+task.wait(1.5)
+
 show("presence", UI.resolve("{game.name} by {game.creatorName} | {server.players}/{server.maxPlayers} | {player.name} ({player.accountAge}d) | {time} {date} | {uptime}"))
 show("game", UI.resolve("{game.placeId} {game.jobId} {game.creatorId} {game.creatorType} | {nope}"))
 show("storage", "folder=" .. tostring(isfolder("InhalerRPC")) .. " cfg=" .. tostring(isfile("InhalerRPC/discordRpc.json")) .. " token=" .. tostring(isfile("InhalerRPC/discord.json")))
