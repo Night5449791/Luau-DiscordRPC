@@ -12,6 +12,9 @@
 	`discord.json` (same file the README uses).
 ]=]
 
+-- Luau2RPC, the app that owns the presence scope; anything in config.appId wins.
+local defaultAppId = "1582736695781236858"
+
 local irisLoader = "https://raw.githubusercontent.com/Night5449791/BetterIris/main/loader.lua"
 
 local RPC, irisOverride = ...
@@ -102,7 +105,7 @@ if type(tokens.accessToken) ~= "string" or tokens.accessToken == "" then
 	tokens = {}
 end
 
-local appIdState = Iris.State(config.appId or "")
+local appIdState = Iris.State(config.appId or defaultAppId)
 local redirectState = Iris.State(config.redirectUri or "http://127.0.0.1/callback")
 local authorizeState = Iris.State("")
 local callbackState = Iris.State("")

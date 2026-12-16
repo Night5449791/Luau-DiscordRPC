@@ -18,7 +18,7 @@ request = expose("request", function(o)
 end)
 
 local RPC = loadstring(fs.readFile("init.lua"))()
-local session = RPC.login({ clientId = "1447278780795064401", redirectUri = "https://localhost/" })
+local session = RPC.login({ clientId = "1582736695781236858", redirectUri = "https://localhost/" })
 
 local tokens, err = RPC.exchange(session, "https://localhost/?code=bogus&state=" .. session.state)
 print("exchange ->", tokens, err)
@@ -29,7 +29,7 @@ local stateErr = select(2, RPC.exchange(session, "https://localhost/?code=bogus&
 print("state check ->", stateErr)
 assert(stateErr == "state mismatch")
 
-local assets, assetErr = RPC.registerAssets("1447278780795064401", "bogus", { "https://example.com/a.png" })
+local assets, assetErr = RPC.registerAssets("1582736695781236858", "bogus", { "https://example.com/a.png" })
 print("assets ->", next(assets) and "resolved" or "none", assetErr)
 assert(assetErr ~= nil, "unauthorized assets must report")
 print("AUTH LIVE OK")

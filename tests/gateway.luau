@@ -92,7 +92,7 @@ RPC.socketFactory = function()
 	}
 end
 
-local client = RPC.new({ clientId = "1447278780795064401", token = "bogus" })
+local client = RPC.new({ clientId = "1582736695781236858", token = "bogus" })
 local taskSpawn = task.spawn
 local connectThread = taskSpawn(function() client:connect() end)
 
@@ -118,7 +118,7 @@ print("ready as", client.user.username)
 client:setActivity(RPC.activity({ details = "In a lobby", largeImage = "logo", buttons = { { "Join", "https://e.x" } } }))
 waitFor(function() return sent[2] ~= nil end, "presence")
 assert(sent[2].op == 3, "presence op")
-assert(sent[2].d.activities[1].application_id == "1447278780795064401", "application_id filled")
+assert(sent[2].d.activities[1].application_id == "1582736695781236858", "application_id filled")
 assert(sent[2].d.activities[1].assets.large_image == "logo", "asset")
 assert(sent[2].d.status == "online" and sent[2].d.since == 0, "status")
 print("presence ok")

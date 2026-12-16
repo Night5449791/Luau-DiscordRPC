@@ -29,7 +29,7 @@ RPC.connectSocket = function(url)
 	return socket
 end
 
-local client = RPC.new({ clientId = "1447278780795064401", token = "mfa.bogus.invalid", maxReconnects = 0 })
+local client = RPC.new({ clientId = "1582736695781236858", token = "mfa.bogus.invalid", maxReconnects = 0 })
 local started = os.clock()
 local ok, why = client:connect()
 print("connect ->", ok, why, string.format("%.2fs", os.clock() - started))

@@ -44,7 +44,7 @@ The token belongs to the *user*, so the script cannot invent it. Per app, once:
 4. Run:
 
 ```lua
-local session = RPC.login{ clientId = "<your app id>", redirectUri = "http://127.0.0.1/callback" }
+local session = RPC.login{ clientId = "1582736695781236858", redirectUri = "http://127.0.0.1/callback" }
 print(session.authorizeUrl)   -- open it, approve, paste the redirect URL back
 local token = RPC.exchange(session, "<the full http://127.0.0.1/callback?code=... URL>")
 writefile("discord.json", HttpService:JSONEncode(token))
@@ -62,7 +62,7 @@ local HttpService = game:GetService("HttpService")
 local saved = HttpService:JSONDecode(readfile("discord.json"))
 
 local client = RPC.new{
-	clientId = "<your app id>",
+	clientId = "1582736695781236858",
 	token = saved.accessToken,
 	refreshToken = saved.refreshToken,
 }
@@ -94,7 +94,9 @@ thread.
 
 `ui.lua` wraps all of the above in a BetterIris window: app id, authorize link with copy
 and paste buttons, token refresh and forget, and the presence fields. Nothing to type
-twice between launches; config sits in `discordRpc.json`. From the repo, in an executor:
+twice between launches; config sits in `discordRpc.json`. The App ID field comes
+pre-filled with `1582736695781236858` (the `Luau2RPC` app this repo was built against);
+type another id to use your own. From the repo, in an executor:
 
 ```lua
 local base = "https://raw.githubusercontent.com/Night5449791/Luau-DiscordRPC/main/"
@@ -192,8 +194,9 @@ reconnect loop; everything else retries with backoff and RESUMEs when it has a s
 - **Needs an executor with a WebSocket.** `syn.websocket`, `WebSocket.connect` or
   `websocket.connect`; plain Roblox has no WebSocket and `HttpService` cannot reach
   discord.com. Connect returns `no WebSocket transport` otherwise.
-- **Needs your own Discord app with the presence scope enabled.** Metrolist's app id is
-  theirs; borrowing it means their consent and their rate limits.
+- **Needs a Discord app with the presence scope enabled.** Examples use `1582736695781236858`
+  (`Luau2RPC`), set up by its owner; pass your own `clientId` if you do not want to ride on
+  that app's consent and rate limits.
 - **Shows on the user's own account.** That is the point, and it is also why the token must
   be treated like a password: with `sdk.social_layer_presence` it can only set presence, but
   anyone holding it can set it.
