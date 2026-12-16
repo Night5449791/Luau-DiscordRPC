@@ -411,7 +411,10 @@ function RPC.login(options)
 end
 
 local function parseCallback(text)
-	local code = string.match(text or "", "[?&]code=([^&]+)")
+	text = string.match(text or "", "^%s*(.-)%s*$")
+	text = string.gsub(text, '^["\'](.*)["\']$', "%1")
+
+	local code = string.match(text, "[?&]code=([^&]+)")
 	local state = string.match(text or "", "[?&]state=([^&]+)")
 
 	if code then
@@ -448,6 +451,10 @@ end
 ]=]
 function RPC.exchange(session, callback)
 	local code, state = parseCallback(callback)
+
+	if type(code) ~= "string" or code == "" then
+		return nil, "nothing to exchange: paste the redirect URL or its code"
+	end
 
 	if state and state ~= session.state then
 		return nil, "state mismatch"

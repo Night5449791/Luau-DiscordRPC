@@ -443,6 +443,11 @@ local function exchange(callback)
 		return
 	end
 
+	if not callback or string.match(callback, "^%s*$") then
+		note:set("paste the redirect url first")
+		return
+	end
+
 	local fresh, err = RPC.exchange(pending, callback)
 
 	if not fresh then
