@@ -8,8 +8,9 @@
 	```
 
 	Pass Iris as the second argument if you already loaded it; otherwise the loader is
-	fetched from the BetterIris repo. Config lives in `discordRpc.json`, the token in
-	`discord.json` (same file the README uses).
+	fetched from the BetterIris repo. Everything is written under `InhalerRPC/` in the
+	executor workspace: config in `InhalerRPC/discordRpc.json`, token in
+	`InhalerRPC/discord.json`.
 ]=]
 
 -- Luau2RPC, the app that owns the presence scope; anything in config.appId wins.
@@ -21,8 +22,14 @@ local RPC, irisOverride = ...
 
 local HttpService = game:GetService("HttpService")
 
-local tokenFile = "discord.json"
-local configFile = "discordRpc.json"
+local folder = "InhalerRPC"
+local tokenFile = folder .. "/discord.json"
+local configFile = folder .. "/discordRpc.json"
+
+local function ensureFolder()
+	pcall(makefolder, folder)
+end
+
 
 local function readJson(path, fallback)
 	local ok, text = pcall(readfile, path)
@@ -44,7 +51,21 @@ local function readJson(path, fallback)
 end
 
 local function writeJson(path, value)
+	ensureFolder()
 	pcall(writefile, path, HttpService:JSONEncode(value))
+end
+
+-- Pull pre-InhalerRPC files in once so an existing token is not lost.
+local function adoptLegacy(path, legacyPath)
+	if readJson(path, nil) ~= nil then
+		return
+	end
+
+	local ok, text = pcall(readfile, legacyPath)
+
+	if ok and type(text) == "string" and text ~= "" then
+		pcall(writefile, path, text)
+	end
 end
 
 local function copy(text)
@@ -97,6 +118,10 @@ if not Iris then
 end
 
 pcall(Iris.Init, nil, nil, true)
+
+ensureFolder()
+adoptLegacy(configFile, "discordRpc.json")
+adoptLegacy(tokenFile, "discord.json")
 
 local config = readJson(configFile, {}) or {}
 local tokens = readJson(tokenFile, {}) or {}

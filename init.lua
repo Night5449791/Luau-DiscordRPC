@@ -12,13 +12,13 @@
 	print(session.authorizeUrl)          -- open in a browser, approve
 	-- the browser lands on http://127.0.0.1/callback?code=...&state=...; paste it back
 	local token = RPC.exchange(session, "<pasted redirect url>")
-	writefile("discord.json", HttpService:JSONEncode(token))
+	writefile("InhalerRPC/discord.json", HttpService:JSONEncode(token))
 	```
 
 	Then, every launch:
 
 	```lua
-	local token = HttpService:JSONDecode(readfile("discord.json"))
+	local token = HttpService:JSONDecode(readfile("InhalerRPC/discord.json"))
 	local client = RPC.new{ clientId = "1447...", token = token.accessToken, refreshToken = token.refreshToken }
 
 	if not client:connect() then

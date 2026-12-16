@@ -44,22 +44,25 @@ The token belongs to the *user*, so the script cannot invent it. Per app, once:
 4. Run:
 
 ```lua
+if not isfolder("InhalerRPC") then makefolder("InhalerRPC") end
+
 local session = RPC.login{ clientId = "1582736695781236858", redirectUri = "http://127.0.0.1/callback" }
 print(session.authorizeUrl)   -- open it, approve, paste the redirect URL back
 local token = RPC.exchange(session, "<the full http://127.0.0.1/callback?code=... URL>")
-writefile("discord.json", HttpService:JSONEncode(token))
+writefile("InhalerRPC/discord.json", HttpService:JSONEncode(token))
 ```
 
 `RPC.exchange` takes the whole redirect URL or just the code, and checks `state` for you.
 `token` is `{ accessToken, refreshToken, expiresIn, scope }`; refresh tokens rotate, so
-write the returned value back to disk.
+write the returned value back to disk. Every file this project writes goes under
+`InhalerRPC/` in the executor workspace (`makefolder("InhalerRPC")` first if needed).
 
 ## Every launch
 
 ```lua
 local RPC = loadstring(game:HttpGet("https://raw.githubusercontent.com/Night5449791/Luau-DiscordRPC/main/init.lua"))()
 local HttpService = game:GetService("HttpService")
-local saved = HttpService:JSONDecode(readfile("discord.json"))
+local saved = HttpService:JSONDecode(readfile("InhalerRPC/discord.json"))
 
 local client = RPC.new{
 	clientId = "1582736695781236858",
@@ -72,7 +75,7 @@ task.spawn(function()
 		local tokens = RPC.refresh(client.clientId, saved.refreshToken)
 		if tokens then
 			client:setToken(tokens)
-			writefile("discord.json", HttpService:JSONEncode(tokens))
+			writefile("InhalerRPC/discord.json", HttpService:JSONEncode(tokens))
 			client:connect()
 		end
 	end
@@ -94,7 +97,7 @@ thread.
 
 `ui.lua` wraps all of the above in a BetterIris window: app id, authorize link with copy
 and paste buttons, token refresh and forget, and the presence fields. Nothing to type
-twice between launches; config sits in `discordRpc.json`. The App ID field comes
+twice between launches; config sits in `InhalerRPC/discordRpc.json`, the token in `InhalerRPC/discord.json`. The App ID field comes
 pre-filled with `1582736695781236858` (the `Luau2RPC` app this repo was built against);
 type another id to use your own. From the repo, in an executor:
 
