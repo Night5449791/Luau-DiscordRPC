@@ -127,7 +127,7 @@ State, hover text, button labels and button URLs.
 
 | token | value |
 | --- | --- |
-| `{game.name}` | `game.Name` |
+| `{game.name}` | game name from `MarketplaceService:GetProductInfo`, cached (`game.Name` until it loads or if the lookup fails) |
 | `{game.placeId}` | `game.PlaceId` |
 | `{game.jobId}` | `game.JobId` (`-` when empty) |
 | `{game.creatorId}` | `game.CreatorId` |

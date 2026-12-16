@@ -250,7 +250,7 @@ end
 
 local placeholders = {
 	["game.name"] = function()
-		return game.Name
+		return RPC.gameName()
 	end,
 	["game.placeid"] = function()
 		return game.PlaceId

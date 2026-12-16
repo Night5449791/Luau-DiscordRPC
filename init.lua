@@ -645,6 +645,40 @@ local function imageField(value)
 end
 
 --[=[
+	Game name from MarketplaceService (not the place name game.Name), cached per place.
+]=]
+local gameNameCache = { id = nil, name = nil }
+
+function RPC.gameName()
+	local placeId = game and game.PlaceId
+	local fallback = game and game.Name or "Luau2RPC"
+
+	if placeId == nil then
+		return fallback
+	end
+
+	if gameNameCache.id ~= placeId then
+		gameNameCache = { id = placeId, name = nil }
+
+		if taskLibrary then
+			taskLibrary.spawn(function()
+				local ok, info = pcall(function()
+					return game:GetService("MarketplaceService"):GetProductInfo(placeId, Enum.InfoType.Game)
+				end)
+
+				if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+					gameNameCache.name = info.Name
+				else
+					gameNameCache.name = fallback
+				end
+			end)
+		end
+	end
+
+	return gameNameCache.name or fallback
+end
+
+--[=[
 	Turn a flat table into the gateway activity object.
 ]=]
 function RPC.activity(spec)
@@ -692,7 +726,7 @@ function RPC.activity(spec)
 	local activityName = spec.name
 
 	if activityName == nil or activityName == "" then
-		activityName = game and game.Name or "Luau2RPC"
+		activityName = RPC.gameName()
 	end
 
 	local activity = {
