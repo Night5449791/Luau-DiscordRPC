@@ -46,6 +46,22 @@ local function nowMs()
 	return RPC.now() * 1000
 end
 
+-- elapsedTime() is a monotonic executor global in seconds; os.clock is the fallback.
+local function elapsedNow()
+	local fn = env().elapsedTime
+
+	if type(fn) == "function" then
+		local ok, value = pcall(fn)
+
+		if ok and type(value) == "number" then
+			return value
+		end
+	end
+
+	local clock = os.clock
+	return type(clock) == "function" and clock() or RPC.now()
+end
+
 local folder = "InhalerRPC"
 local tokenFile = folder .. "/discord.json"
 local configFile = folder .. "/discordRpc.json"
@@ -217,6 +233,7 @@ local cooldown = Iris.State(0)
 local pending = config.pending
 local client
 local startedAt
+local uptimeBase
 
 local Players = game:GetService("Players")
 
@@ -298,7 +315,7 @@ local placeholders = {
 		return ok and value or os.date("%Y-%m-%d")
 	end,
 	["uptime"] = function()
-		local seconds = math.max(0, math.floor((RPC.now() - (startedAt or RPC.now())) / 1000))
+		local seconds = math.max(0, math.floor(elapsedNow() - (uptimeBase or elapsedNow())))
 		local hours = math.floor(seconds / 3600)
 
 		if hours > 0 then
@@ -393,6 +410,7 @@ local function applyPresence()
 
 	if useStart.value and not startedAt then
 		startedAt = RPC.now()
+		uptimeBase = elapsedNow()
 	end
 
 	client.status = statusState.value
@@ -506,6 +524,7 @@ end
 
 local function resetTimer()
 	startedAt = RPC.now()
+	uptimeBase = elapsedNow()
 end
 
 local palette = {
