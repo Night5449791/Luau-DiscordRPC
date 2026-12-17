@@ -409,23 +409,24 @@ local function applyPresence()
 	saveConfig()
 end
 
-local function startConnection()
+local function startConnection(autoApply)
 	if appIdState.value == "" then
 		note:set("app id first")
 		return
 	end
 
-	client = RPC.new({
+	local current = RPC.new({
 		clientId = appIdState.value,
 		token = tokens.accessToken,
 		refreshToken = tokens.refreshToken,
 	})
-	client.status = statusState.value
+	current.status = statusState.value
+	client = current
 	note:set("connecting")
 	saveConfig()
 
 	task.spawn(function()
-		local ok, why = client:connect()
+		local ok, why = current:connect()
 
 		if not ok and tokens.refreshToken then
 			local fresh, refreshError = RPC.refresh(appIdState.value, tokens.refreshToken)
@@ -433,14 +434,24 @@ local function startConnection()
 			if fresh then
 				tokens = fresh
 				writeJson(tokenFile, tokens)
-				client:setToken(fresh)
-				ok, why = client:connect()
+				current:setToken(fresh)
+				ok, why = current:connect()
 			else
 				why = tostring(why) .. " / refresh: " .. tostring(refreshError)
 			end
 		end
 
-		note:set(ok and "connected via " .. tostring(why) or "failed: " .. tostring(why))
+		if client ~= current then
+			return
+		end
+
+		if not ok then
+			note:set("failed: " .. tostring(why))
+		elseif autoApply then
+			applyPresence()
+		else
+			note:set("connected via " .. tostring(why))
+		end
 	end)
 end
 
@@ -490,6 +501,7 @@ local function exchange(callback)
 	writeJson(tokenFile, tokens)
 	saveConfig()
 	note:set("token saved, scope " .. tostring(fresh.scope))
+	startConnection(true)
 end
 
 local function resetTimer()
@@ -821,6 +833,11 @@ local handle = {
 			disconnect = nil
 		end
 
+		if client then
+			pcall(client.close, client)
+			client = nil
+		end
+
 		if shared.InhalerRPCUI == handle then
 			shared.InhalerRPCUI = nil
 		end
@@ -837,5 +854,9 @@ local handle = {
 
 shared.InhalerRPCUI = handle
 shared.InhalerUI = handle
+
+if tokens.accessToken and appIdState.value ~= "" then
+	startConnection(true)
+end
 
 return handle

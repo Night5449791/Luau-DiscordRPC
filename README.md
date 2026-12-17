@@ -118,6 +118,11 @@ It fetches the BetterIris loader itself unless you pass an already loaded `Iris`
 second argument: `loadstring(...)(RPC, Iris)`. The returned handle has `open()`, `close()`
 and `client()`.
 
+Saving a token, or loading the panel while `InhalerRPC/discord.json` already holds one,
+connects on its own and sends the presence as soon as the gateway accepts it (refreshing
+the token first if needed). Reloading the panel closes the previous client before the new
+one connects, so there is still one connection per process.
+
 ## Placeholders
 
 Any field in the panel can hold `{...}` tokens; they are filled in when Apply is pressed,
