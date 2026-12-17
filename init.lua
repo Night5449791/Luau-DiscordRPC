@@ -663,7 +663,7 @@ function RPC.gameName()
 		if taskLibrary then
 			taskLibrary.spawn(function()
 				local ok, info = pcall(function()
-					return game:GetService("MarketplaceService"):GetProductInfo(placeId, Enum.InfoType.Game)
+					return game:GetService("MarketplaceService"):GetProductInfo(placeId, Enum.InfoType.Asset)
 				end)
 
 				if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
