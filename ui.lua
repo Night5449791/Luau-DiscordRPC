@@ -205,6 +205,11 @@ if type(tokens.accessToken) ~= "string" or tokens.accessToken == "" then
 	tokens = {}
 end
 
+-- A unique push id per load keeps a reloaded panel from reusing the old load's states and widgets.
+local instanceId = "inhalerRpc-" .. tostring(math.random(1, 1e9))
+
+Iris.PushId(instanceId)
+
 local appIdState = Iris.State(config.appId or defaultAppId)
 local redirectState = Iris.State(config.redirectUri or "http://127.0.0.1/callback")
 local authorizeState = Iris.State("")
@@ -228,6 +233,8 @@ local opened = Iris.State(true)
 local size = Iris.State(Vector2.new(460, 560))
 local tabIndex = Iris.State(1)
 local cooldown = Iris.State(0)
+
+Iris.PopId()
 
 -- The verifier has to outlive the browser round trip, so it goes on disk too.
 local pending = config.pending
@@ -617,9 +624,6 @@ local function presenceLabel()
 
 	return "not sent"
 end
-
--- A unique push id per load keeps a reloaded panel from reusing the old load's widgets and states.
-local instanceId = "inhalerRpc-" .. tostring(math.random(1, 1e9))
 
 local disconnect = Iris:Connect(function()
 	Iris.PushId(instanceId)
