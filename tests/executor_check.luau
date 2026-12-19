@@ -30,6 +30,8 @@ local irisStub = {
 
 function irisStub:Connect() end
 function irisStub:Init() end
+function irisStub:PushId() end
+function irisStub:PopId() end
 
 local UI = assert(loadstring(fetch("ui.lua")), "ui.lua did not compile")(RPC, irisStub)
 

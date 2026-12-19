@@ -51,7 +51,7 @@ print("base64 ok")
 
 -- pkce against python's value for the same verifier
 local verifier = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-._~abcd"
-local expected = fs.readFile("/tmp/pkce.expected"):gsub("%s+$", "")
+local expected = "kDWnADRTNMflJJMRn9dVtZ0uXYmu7qgL-Q0EfY6ZKOY"
 local challenge = RPC.base64(RPC.sha256(verifier), true)
 assert(challenge == expected, "pkce mismatch: " .. challenge .. " vs " .. expected)
 local session = RPC.login({ clientId = "123", redirectUri = "https://localhost/" })

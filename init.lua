@@ -5,39 +5,39 @@
 
 	No local Discord client, no discord-ipc socket, no bridge.
 
+	Loading this file starts the headless session automatically: it reads
+	InhalerRPC/discordRpc.json and InhalerRPC/discord.json, refreshes the token if needed,
+	connects and applies the stored presence. `ui.lua` is optional and only draws a panel
+	over the same session.
+
 	One time, to get a token (the user does this once per app):
 
 	```lua
-	local session = RPC.login{ clientId = "1447...", redirectUri = "http://127.0.0.1/callback" }
-	print(session.authorizeUrl)          -- open in a browser, approve
-	-- the browser lands on http://127.0.0.1/callback?code=...&state=...; paste it back
-	local token = RPC.exchange(session, "<pasted redirect url>")
-	writefile("InhalerRPC/discord.json", HttpService:JSONEncode(token))
+	local RPC = loadstring(game:HttpGet(".../init.lua"))()
+	local session = RPC.session()
+	print(session:buildAuthorizeUrl())       -- open in a browser, approve
+	session:exchange("http://127.0.0.1/callback?code=...&state=...")
 	```
 
 	Then, every launch:
 
 	```lua
-	local token = HttpService:JSONDecode(readfile("InhalerRPC/discord.json"))
-	local client = RPC.new{ clientId = "1447...", token = token.accessToken, refreshToken = token.refreshToken }
-
-	if not client:connect() then
-		client:setToken(RPC.refresh(clientId, token.refreshToken))
-		client:connect()
-	end
-
-	client:setActivity(RPC.activity{
-		details = "Playing " .. game.Name,
-		state = "Ranked",
-		started = os.time(),
-		largeImage = { key = "logo", text = "my place" },
-		buttons = { { "Join", "https://www.roblox.com/games/1" } },
-	})
+	loadstring(game:HttpGet(".../init.lua"))()
 	```
 
-	Assets: `largeImage.key` is an asset uploaded to the app, or a `mp:external/...`
-	path from `RPC.registerAssets`. Buttons go out as `buttons = {labels}` plus
-	`metadata.button_urls`, not as objects.
+	For direct control over the session:
+
+	```lua
+	local session = RPC.session()
+	session.config.details = "Playing {game.name}"
+	session:saveConfig()
+	session:apply()
+	```
+
+	The raw API (`RPC.login`, `RPC.exchange`, `RPC.refresh`, `RPC.new`, `RPC.activity`,
+	...) is still available below. Assets: `largeImage.key` is an asset uploaded to the
+	app, or a `mp:external/...` path from `RPC.registerAssets`. Buttons go out as
+	`buttons = {labels}` plus `metadata.button_urls`, not as objects.
 ]=]
 
 local HttpService = game:GetService("HttpService")
@@ -87,6 +87,21 @@ local function environments()
 
 		if ok then
 			add(scope)
+		end
+	end
+
+	-- Executors keep their API in getgenv(), which getfenv can miss.
+	local baseCount = #scopes
+
+	for index = 1, baseCount do
+		local fn = scopes[index].getgenv
+
+		if type(fn) == "function" then
+			local ok, scope = pcall(fn)
+
+			if ok then
+				add(scope)
+			end
 		end
 	end
 
@@ -663,7 +678,7 @@ function RPC.gameName()
 		if taskLibrary then
 			taskLibrary.spawn(function()
 				local ok, info = pcall(function()
-					return game:GetService("MarketplaceService"):GetProductInfo(placeId, Enum.InfoType.Asset)
+					return game:GetService("MarketplaceService"):GetProductInfoAsync(placeId, Enum.InfoType.Asset)
 				end)
 
 				if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
@@ -1340,8 +1355,727 @@ function Client:close()
 	return true
 end
 
+--[=[
+	Headless session: reads the saved config and token, refreshes and connects on its own,
+	and sends the stored presence. ui.lua only draws a panel over this.
+]=]
+RPC.defaults = {
+	appId = "1582736695781236858",
+	redirectUri = "http://127.0.0.1/callback",
+	name = "{game.name}",
+	details = "{game.name}",
+	state = "by {game.creatorName}",
+	type = "listening",
+	status = "online",
+	largeKey = "",
+	largeText = "",
+	button1Label = "See game page",
+	button1Url = "https://www.roblox.com/games/{game.placeId}",
+	button2Label = "",
+	button2Url = "",
+	useStart = true,
+}
+
+local SESSION_KEY = "InhalerRPCSession"
+
+local function sharedRoot()
+	local getgenv = global("getgenv")
+
+	if type(getgenv) == "function" then
+		local ok, scope = pcall(getgenv)
+
+		if ok and type(scope) == "table" then
+			return scope
+		end
+	end
+
+	if type(_G) == "table" then
+		return _G
+	end
+
+	return environments()[1] or {}
+end
+
+local function fileCall(name, ...)
+	local fn = global(name)
+
+	if type(fn) ~= "function" then
+		return false, nil
+	end
+
+	local ok, result = pcall(fn, ...)
+	return ok, result
+end
+
+local function readText(path)
+	local ok, result = fileCall("readfile", path)
+	return ok and type(result) == "string" and result or nil
+end
+
+local function writeText(path, text)
+	local ok = fileCall("writefile", path, text)
+	return ok
+end
+
+local function folderExists(path)
+	local ok, result = fileCall("isfolder", path)
+	return ok and result == true
+end
+
+local function makeFolder(path)
+	if type(global("makefolder")) ~= "function" or folderExists(path) then
+		return
+	end
+
+	fileCall("makefolder", path)
+end
+
+local function deleteFile(path)
+	if type(global("delfile")) ~= "function" then
+		return false
+	end
+
+	local ok = fileCall("delfile", path)
+	return ok
+end
+
+local function readJson(path)
+	local text = readText(path)
+
+	if not text or text == "" then
+		return nil
+	end
+
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(text)
+	end)
+
+	if ok and type(decoded) == "table" then
+		return decoded
+	end
+
+	return nil
+end
+
+local function writeJson(path, value)
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(value)
+	end)
+
+	if not ok then
+		return false
+	end
+
+	return writeText(path, encoded)
+end
+
+local function elapsedNow()
+	local fn = global("elapsedTime")
+
+	if type(fn) == "function" then
+		local ok, value = pcall(fn)
+
+		if ok and type(value) == "number" then
+			return value
+		end
+	end
+
+	local osLib = global("os")
+	local clock = osLib and osLib.clock
+
+	return type(clock) == "function" and clock() or RPC.now()
+end
+
+local function spawnTask(fn)
+	if taskLibrary and taskLibrary.spawn then
+		return taskLibrary.spawn(fn)
+	end
+
+	local ok, thread = pcall(coroutine.create, fn)
+
+	if ok then
+		coroutine.resume(thread)
+	end
+end
+
+local Players
+local creatorCache = { id = nil, name = nil, pending = false }
+
+local function creatorName()
+	local creatorId = game and game.CreatorId
+
+	if creatorId == nil then
+		return "-"
+	end
+
+	if creatorCache.id ~= creatorId then
+		creatorCache = { id = creatorId, name = nil, pending = true }
+
+		local isGroup = tostring(game.CreatorType):find("Group") ~= nil
+
+		spawnTask(function()
+			local ok, name = pcall(function()
+				if isGroup then
+					return game:GetService("GroupService"):GetGroupInfoAsync(creatorId).Name
+				end
+
+				if not Players then
+					Players = game:GetService("Players")
+				end
+
+				return Players:GetNameFromUserIdAsync(creatorId)
+			end)
+
+			creatorCache.name = ok and name and tostring(name) or ("#" .. tostring(creatorId))
+			creatorCache.pending = false
+		end)
+	end
+
+	return creatorCache.name or ("#" .. tostring(creatorId))
+end
+
+local function localPlayer()
+	if not Players then
+		Players = game:GetService("Players")
+	end
+
+	return Players and Players.LocalPlayer
+end
+
+local placeholders = {
+	["game.name"] = function()
+		return RPC.gameName()
+	end,
+	["game.placeid"] = function()
+		return game and game.PlaceId or "-"
+	end,
+	["game.jobid"] = function()
+		local jobId = game and game.JobId
+		return jobId ~= nil and jobId ~= "" and tostring(jobId) or "-"
+	end,
+	["game.creatorid"] = function()
+		return game and game.CreatorId or "-"
+	end,
+	["game.creatortype"] = function()
+		return game and tostring(game.CreatorType):match("([%w]+)$") or "-"
+	end,
+	["game.creatorname"] = creatorName,
+	["player.name"] = function()
+		local player = localPlayer()
+		return player and player.Name or "-"
+	end,
+	["player.displayname"] = function()
+		local player = localPlayer()
+		return player and player.DisplayName or "-"
+	end,
+	["player.userid"] = function()
+		local player = localPlayer()
+		return player and player.UserId or "-"
+	end,
+	["player.accountage"] = function()
+		local player = localPlayer()
+		return player and math.floor(player.AccountAge) or "-"
+	end,
+	["server.players"] = function()
+		if not Players then
+			Players = game:GetService("Players")
+		end
+
+		return Players and #Players:GetPlayers() or 0
+	end,
+	["server.maxplayers"] = function()
+		if not Players then
+			Players = game:GetService("Players")
+		end
+
+		return Players and Players.MaxPlayers or 0
+	end,
+	["time"] = function()
+		local ok, value = pcall(function()
+			return DateTime.now():FormatLocalTime("HH:mm", "en-us")
+		end)
+
+		return ok and value or os.date("%H:%M")
+	end,
+	["date"] = function()
+		local ok, value = pcall(function()
+			return DateTime.now():FormatLocalTime("YYYY-MM-DD", "en-us")
+		end)
+
+		return ok and value or os.date("%Y-%m-%d")
+	end,
+	["executor"] = function()
+		for _, key in ipairs({ "identifyexecutor", "getexecutorname" }) do
+			local fn = global(key)
+
+			if type(fn) == "function" then
+				local ok, name = pcall(fn)
+
+				if ok and name and tostring(name) ~= "" then
+					return tostring(name)
+				end
+			end
+		end
+
+		return "-"
+	end,
+}
+
+placeholders["game.creator"] = creatorName
+placeholders["user.name"] = placeholders["player.name"]
+placeholders["user.id"] = placeholders["player.userid"]
+placeholders["game.userid"] = placeholders["player.userid"]
+
+local Session = {}
+Session.__index = Session
+
+function RPC.newSession(options)
+	options = options or {}
+
+	local folder = options.folder or "InhalerRPC"
+	local configFile = folder .. "/discordRpc.json"
+	local tokenFile = folder .. "/discord.json"
+
+	makeFolder(folder)
+
+	-- Pull pre-InhalerRPC files in once so an existing token is not lost.
+	local function adoptLegacy(path, legacyPath)
+		if readJson(path) ~= nil then
+			return
+		end
+
+		local text = readText(legacyPath)
+
+		if text and text ~= "" then
+			writeText(path, text)
+		end
+	end
+
+	adoptLegacy(configFile, "discordRpc.json")
+	adoptLegacy(tokenFile, "discord.json")
+
+	local savedConfig = readJson(configFile) or {}
+	local config = {}
+
+	for key, value in pairs(RPC.defaults) do
+		local override = options[key]
+
+		if override == nil then
+			override = savedConfig[key]
+		end
+
+		if override ~= nil then
+			config[key] = override
+		else
+			config[key] = value
+		end
+	end
+
+	if options.config then
+		for key, value in pairs(options.config) do
+			config[key] = value
+		end
+	end
+
+	if options.clientId ~= nil then
+		config.appId = options.clientId
+	end
+
+	if options.redirectUri ~= nil then
+		config.redirectUri = options.redirectUri
+	end
+
+	config.pending = savedConfig.pending
+
+	local tokens = readJson(tokenFile) or {}
+
+	if type(tokens.accessToken) ~= "string" or tokens.accessToken == "" then
+		tokens = {}
+	end
+
+	if options.token ~= nil then
+		tokens.accessToken = options.token
+	end
+
+	if options.refreshToken ~= nil then
+		tokens.refreshToken = options.refreshToken
+	end
+
+	local self = setmetatable({
+		folder = folder,
+		configFile = configFile,
+		tokenFile = tokenFile,
+		config = config,
+		tokens = tokens,
+		pending = config.pending,
+		client = nil,
+		note = "",
+		startedAt = nil,
+		uptimeBase = nil,
+	}, Session)
+
+	return self
+end
+
+function Session:ensureFolder()
+	makeFolder(self.folder)
+end
+
+function Session:saveConfig()
+	self:ensureFolder()
+	self.config.pending = self.pending
+	writeJson(self.configFile, self.config)
+end
+
+function Session:saveTokens()
+	self:ensureFolder()
+	writeJson(self.tokenFile, self.tokens)
+end
+
+-- Unknown {keys} stay literal so a typo shows up in the presence instead of vanishing.
+function Session:resolve(text)
+	return (string.gsub(text or "", "{([%w_%.%-]+)}", function(key)
+		local fn = placeholders[string.lower(key)]
+
+		if not fn then
+			return nil
+		end
+
+		local ok, value
+
+		if string.lower(key) == "uptime" then
+			ok = true
+			local seconds = math.max(0, math.floor(elapsedNow() - (self.uptimeBase or elapsedNow())))
+			local hours = math.floor(seconds / 3600)
+
+			if hours > 0 then
+				value = string.format("%d:%02d:%02d", hours, math.floor(seconds % 3600 / 60), seconds % 60)
+			else
+				value = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+			end
+		else
+			ok, value = pcall(fn)
+		end
+
+		return ok and value ~= nil and tostring(value) or nil
+	end))
+end
+
+function Session:activity()
+	local config = self.config
+	local buttons = {}
+
+	for _, pair in ipairs({
+		{ config.button1Label, config.button1Url },
+		{ config.button2Label, config.button2Url },
+	}) do
+		if pair[1] ~= "" and pair[2] ~= "" then
+			buttons[#buttons + 1] = { self:resolve(pair[1]), self:resolve(pair[2]) }
+		end
+	end
+
+	return RPC.activity({
+		name = self:resolve(config.name),
+		type = config.type,
+		details = self:resolve(config.details),
+		state = self:resolve(config.state),
+		started = config.useStart and (self.startedAt or RPC.now()) or nil,
+		largeImage = config.largeKey ~= "" and { key = config.largeKey, text = self:resolve(config.largeText) } or nil,
+		buttons = buttons,
+	})
+end
+
+function Session:presenceLabel()
+	local client = self.client
+
+	if not client then
+		return "not connected"
+	end
+
+	if client.dirty then
+		if client.lastPresence then
+			local interval = (client.interval or RPC.interval) * 1000
+			local wait = math.max(0, math.ceil((interval - (nowMs() - client.lastPresence)) / 1000))
+			return "queued, sends in " .. wait .. "s"
+		end
+
+		return "queued"
+	end
+
+	if client.lastPresence then
+		local ago = math.max(0, math.floor((nowMs() - client.lastPresence) / 1000))
+		return "sent " .. ago .. "s ago"
+	end
+
+	return "not sent"
+end
+
+function Session:apply()
+	local client = self.client
+
+	if not client or client.state == "closed" or client.state == "idle" then
+		self.note = "connect first"
+		return false, "connect first"
+	end
+
+	local config = self.config
+
+	if config.useStart and not self.startedAt then
+		self.startedAt = RPC.now()
+		self.uptimeBase = elapsedNow()
+	end
+
+	client.status = config.status
+	local ok, status = client:setActivity(self:activity())
+
+	if not ok then
+		self.note = tostring(status)
+	elseif status == "sent" then
+		self.note = "presence sent to Discord"
+	else
+		self.note = "queued: throttled, goes out within " .. tostring(client.interval) .. "s"
+	end
+
+	self:saveConfig()
+
+	return ok, status
+end
+
+function Session:clear()
+	local client = self.client
+
+	if not client then
+		self.note = "connect first"
+		return false, "connect first"
+	end
+
+	local cleared, status = client:clearActivity()
+	self.note = cleared and (status == "sent" and "presence cleared" or "clear queued: throttled") or tostring(status)
+
+	return cleared, status
+end
+
+function Session:connect(autoApply)
+	local config = self.config
+
+	if config.appId == "" then
+		self.note = "app id first"
+		return false, "app id first"
+	end
+
+	if self.client and self.client.state ~= "closed" then
+		pcall(self.client.close, self.client)
+	end
+
+	local appId = config.appId
+	local current = RPC.new({
+		clientId = appId,
+		token = self.tokens.accessToken,
+		refreshToken = self.tokens.refreshToken,
+	})
+
+	current.status = config.status
+	self.client = current
+	self.note = "connecting"
+	self:saveConfig()
+
+	spawnTask(function()
+		local ok, why = current:connect()
+
+		if not ok and self.tokens.refreshToken then
+			local refreshToken = self.tokens.refreshToken
+			local fresh, refreshError = RPC.refresh(appId, refreshToken)
+
+			if fresh then
+				self.tokens = fresh
+				self:saveTokens()
+				current:setToken(fresh)
+				ok, why = current:connect()
+			else
+				why = tostring(why) .. " / refresh: " .. tostring(refreshError)
+			end
+		end
+
+		if self.client ~= current then
+			return
+		end
+
+		if not ok then
+			self.note = "failed: " .. tostring(why)
+		elseif autoApply then
+			self:apply()
+		else
+			self.note = "connected via " .. tostring(why)
+		end
+	end)
+
+	return true
+end
+
+function Session:disconnect()
+	local current = self.client
+
+	if current then
+		pcall(current.close, current)
+	end
+
+	self.note = "disconnected"
+end
+
+function Session:buildAuthorizeUrl()
+	local config = self.config
+
+	if config.appId == "" then
+		self.note = "app id first"
+		return nil
+	end
+
+	local login = RPC.login({
+		clientId = config.appId,
+		redirectUri = config.redirectUri,
+	})
+
+	self.pending = {
+		clientId = login.clientId,
+		redirectUri = login.redirectUri,
+		verifier = login.verifier,
+		state = login.state,
+	}
+
+	self:saveConfig()
+	self.note = "open the link, approve, paste the redirect back"
+
+	return login.authorizeUrl
+end
+
+function Session:exchange(callback)
+	if not self.pending then
+		self.note = "build the link first"
+		return nil, "build the link first"
+	end
+
+	if not callback or string.match(callback, "^%s*$") then
+		self.note = "paste the redirect url first"
+		return nil, "paste the redirect url first"
+	end
+
+	local fresh, err = RPC.exchange(self.pending, callback)
+
+	if not fresh then
+		self.note = "exchange: " .. tostring(err)
+		return nil, err
+	end
+
+	self.tokens = fresh
+	self.pending = nil
+	self:saveTokens()
+	self:saveConfig()
+	self.note = "token saved, scope " .. tostring(fresh.scope)
+	self:connect(true)
+
+	return fresh
+end
+
+function Session:refresh()
+	local appId = self.config.appId
+	local refreshToken = self.tokens.refreshToken
+	local fresh, err = RPC.refresh(appId, refreshToken)
+
+	if not fresh then
+		self.note = "refresh: " .. tostring(err)
+		return nil, err
+	end
+
+	self.tokens = fresh
+
+	if self.client then
+		self.client:setToken(fresh)
+	end
+
+	self:saveTokens()
+	self.note = "token refreshed"
+	return fresh
+end
+
+function Session:forgetToken()
+	deleteFile(self.tokenFile)
+	self.tokens = {}
+	self.pending = nil
+	self:saveConfig()
+	self.note = "token deleted"
+end
+
+function Session:resetTimer()
+	self.startedAt = RPC.now()
+	self.uptimeBase = elapsedNow()
+end
+
+function Session:start()
+	if self.tokens.accessToken and self.config.appId ~= "" then
+		return self:connect(true)
+	end
+
+	return false
+end
+
+function Session:stop()
+	local current = self.client
+	self.client = nil
+
+	if current then
+		pcall(current.close, current)
+	end
+
+	local root = sharedRoot()
+
+	if root[SESSION_KEY] == self then
+		root[SESSION_KEY] = nil
+	end
+end
+
+function RPC.session()
+	local root = sharedRoot()
+	local session = root[SESSION_KEY]
+
+	if type(session) == "table" then
+		return session
+	end
+
+	return RPC.start()
+end
+
+function RPC.start(options)
+	local root = sharedRoot()
+	local previous = root[SESSION_KEY]
+
+	if type(previous) == "table" and type(previous.stop) == "function" then
+		pcall(previous.stop, previous)
+	end
+
+	local session = RPC.newSession(options)
+	root[SESSION_KEY] = session
+	session:start()
+
+	return session
+end
+
+function RPC.stop()
+	local root = sharedRoot()
+	local session = root[SESSION_KEY]
+
+	if type(session) == "table" and type(session.stop) == "function" then
+		pcall(session.stop, session)
+	end
+
+	root[SESSION_KEY] = nil
+	return true
+end
+
 RPC.sha256 = sha256
 RPC.base64 = base64Encode
 RPC.Client = Client
+
+-- Loading init.lua is enough to run headless: saved config and token are picked up.
+RPC.start()
 
 return RPC
